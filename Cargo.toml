@@ -7,8 +7,8 @@ version = "0.4.0"
 edition = "2024"
 rust-version = "1.99.1"
 license = "MIT"
-repository = "https://github.com/shiehn/orrery-musical-time"
-publish = false
+repository = "https://github.com/signalsandsorcery/orrery-musical-time"
+publish = true
 
 [workspace.dependencies]
 orrery-time = { path = "crates/orrery-time" }
