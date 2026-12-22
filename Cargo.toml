@@ -8,6 +8,9 @@ edition = "2024"
 rust-version = "1.99.1"
 license = "MIT"
 repository = "https://github.com/signalsandsorcery/orrery-musical-time"
+homepage = "https://signalsandsorcery.com/components/orrery-musical-time/"
+keywords = ["audio", "midi", "tempo", "transport", "daw"]
+categories = ["multimedia::audio"]
 publish = true
 
 [workspace.dependencies]

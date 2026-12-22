@@ -5,9 +5,9 @@
 **Pure musical-time arithmetic: tempo and meter, a block's transport, the bar start, note-chase offsets, timed MIDI.**
 
 `orrery-time` is the crate that turns sample frames into musical time in
-[Orrery](https://signalsandsorcery.com/components/orrery-musical-time/), and is part of **Signals & Sorcery**, an
-ecosystem of Rust audio building blocks for building high-performance audio applications and DAWs
-([signalsandsorcery.com](https://signalsandsorcery.com)).
+[Orrery](https://signalsandsorcery.com/components/orrery-musical-time/). It is part of
+[Signals & Sorcery](https://signalsandsorcery.com/), a platform for creating and playing interactive music, and one of
+the open-source audio components its apps are built from.
 
 ## What it is
 
