@@ -4,6 +4,9 @@
 
 **Musical time: tempo and meter, transports, bar, beat and sample maths, timed MIDI.**
 
+Part of [Signals & Sorcery](https://signalsandsorcery.com/), a platform for creating and playing interactive music. Orrery is one of
+the open-source audio components its apps are built from, and it works on its own in your application.
+
 **Status** · Early implementation (workspace 0.4.0). `orrery-time` contains transport arithmetic, timed MIDI and an integer tempo map.
 
 [Orrery docs](https://signalsandsorcery.com/components/orrery-musical-time/) · [Grimoire](https://github.com/signalsandsorcery/grimoire-daw-engine) · [Studio](https://github.com/signalsandsorcery/studio) · [All components](https://signalsandsorcery.com/components/) · [For agents](https://signalsandsorcery.com/#for-agents) · [llms.txt](https://signalsandsorcery.com/llms.txt)
@@ -64,7 +67,8 @@ default instead of producing NaN.
 
 ## Quick start
 
-The crate is not on crates.io yet: add it as a git dependency on this repository (`orrery-time`, no features).
+`orrery-time` is on [crates.io](https://crates.io/crates/orrery-time): `cargo add orrery-time` (no features). To follow
+this branch instead, add it as a git dependency on this repository.
 
 The crate's running example, where a looping 7/8 clock at 120 bpm stands at the start of a few 512-frame blocks:
 
@@ -164,9 +168,14 @@ What Orrery deliberately doesn't do:
 
 ## The Signals & Sorcery components
 
-Signals & Sorcery is an ecosystem of twelve Rust audio components ([signalsandsorcery.com](https://signalsandsorcery.com)). Each one is useful on its own, and together they
-make a complete engine for audio applications and DAWs. Components meet at small published interfaces (traits, plain
-data types, a wire protocol and documented file formats), never at each other's internals, so any one of them can be
+Signals & Sorcery is a platform for creating and playing interactive music
+([signalsandsorcery.com](https://signalsandsorcery.com)). An artist writes a song in the desktop app and exports one
+`.sasplay` file, and a listener chooses a path through it in the Minstrel player. The desktop app ships today as Studio
+(Lab is its planned name) and exports linear audio. Interactive export and the player are in development.
+
+The apps are built from the open-source components below. Each one is useful on its own, and together they make a
+complete engine for audio applications and DAWs. Components meet at small published interfaces (traits, plain data
+types, a wire protocol and documented file formats), never at each other's internals, so any one of them can be
 replaced by another crate or by your own code.
 
 | Component | Repository | Role |
@@ -184,6 +193,12 @@ replaced by another crate or by your own code.
 | [Familiar](https://signalsandsorcery.com/components/familiar-plugin-sdk/) | [familiar-plugin-sdk](https://github.com/signalsandsorcery/familiar-plugin-sdk) | An SDK for plugins and panels that extend a Signals & Sorcery engine |
 | [Glyphwork](https://signalsandsorcery.com/components/glyphwork-audio-ui/) | [glyphwork-audio-ui](https://github.com/signalsandsorcery/glyphwork-audio-ui) | Audio UI widgets: meters, knobs, faders, waveforms |
 
+The interactive side has its own repositories.
+[Wayfinder](https://github.com/signalsandsorcery/wayfinder-interactive-music) chooses and times the change from one
+part of a song to the next, [Minstrel](https://github.com/signalsandsorcery/minstrel-audio-player) is the player
+prototype, and the [`.sasplay` contract](https://github.com/signalsandsorcery/runepact-contract) defines the file
+between them.
+
 Dependencies point down, never up. A component may depend on components in the rows below it, never on one above
 it, and most need far less than everything below them.
 
@@ -195,19 +210,6 @@ Signal flow          Leyline
 Sound and devices    Cantrips, Scriptorium, Aethergate, Summoner
 The floor            Runecraft, Orrery
 ```
-
-## Related repositories
-
-The three code repositories of Signals & Sorcery today, each with its own crates:
-
-- [Runecraft](https://signalsandsorcery.com/components/runecraft-audio-core/) (`runecraft-audio-core`): shared
-  contracts, realtime safety, process isolation and realtime-safe logging.
-- [Orrery](https://signalsandsorcery.com/components/orrery-musical-time/) (`orrery-musical-time`): musical time.
-- [Summoner](https://signalsandsorcery.com/components/summoner-plugin-host/) (`summoner-plugin-host`): out-of-process
-  VST3 and Audio Unit plugin hosting.
-
-Every component, with its repository, is in the table above and on the
-[components index](https://signalsandsorcery.com/components/).
 
 ## Licence
 
