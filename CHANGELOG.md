@@ -19,6 +19,10 @@ Orrery is pre-1.0: a minor release may change the public API. Each such change i
   - `next_tempo_change`;
   - `next_grid`, with `Grid::{Beat, Bar, Bars(n)}`.
 
+  For showing a place to a person, `position_at` gives a `Position` (bar, beat and tick, counted from 0, written from 1:
+  `3.2.0`) and `tick_of` goes back exactly, or says that there is no such place. Bars run on through meter changes; a
+  change inside a bar cuts it short.
+
   It also has the readers `tempos`, `meters`, `milli_bpm_at` and `meter_at`, and a `Default` of 48 kHz, 120 bpm, 4/4.
 - **The map's inputs:** `TempoChange`, `MeterChange` and `Grid`, all `#[non_exhaustive]`.
 - **The error type:** `TimeError`.

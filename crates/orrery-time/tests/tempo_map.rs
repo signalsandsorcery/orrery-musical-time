@@ -6,7 +6,7 @@ use core::num::NonZeroU32;
 
 use orrery_time::{
     Frame, Grid, MAX_DENOMINATOR, MAX_MILLI_BPM, MAX_SAMPLE_RATE, MAX_TICKS, MIN_MILLI_BPM,
-    MeterChange, PPQ, TempoChange, TempoMap, Ticks, TimeError, milli_bpm, ppq_to_ticks,
+    MeterChange, PPQ, Position, TempoChange, TempoMap, Ticks, TimeError, milli_bpm, ppq_to_ticks,
     ppq_to_ticks_exact, ticks_to_ppq,
 };
 
@@ -709,4 +709,99 @@ fn answer_11_a_microsecond_tempo_rounds_to_thousandths() {
     let bpm = 60_000_000.0 / 461_538.0;
     assert!(bpm > 130.0);
     assert_eq!(milli_bpm(bpm), 130_000);
+}
+
+// ---- positions for display --------------------------------------------------------------------------------------
+
+#[test]
+fn a_position_reads_as_a_ruler_does_through_meter_changes() {
+    // Two bars of 4/4; 7/8 from there, cut short after one bar and three eighths; then 3/4.
+    let eighth = PPQ / 2;
+    let seven = 8 * PPQ;
+    let three = seven + 10 * eighth;
+    let map = build(
+        48_000,
+        &[(0, 120_000)],
+        &[(0, 4, 4), (seven, 7, 8), (three, 3, 4)],
+    );
+    for (tick, reads) in [
+        (-5, "1.1.0"),
+        (0, "1.1.0"),
+        (PPQ - 1, "1.1.26879"),
+        (PPQ, "1.2.0"),
+        (4 * PPQ, "2.1.0"),
+        (seven - 1, "2.4.26879"),
+        (seven, "3.1.0"),
+        (seven + 6 * eighth + 1, "3.7.1"),
+        (seven + 7 * eighth, "4.1.0"),
+        (three - 1, "4.3.13439"),
+        (three, "5.1.0"),
+        (three + 3 * PPQ, "6.1.0"),
+    ] {
+        assert_eq!(map.position_at(tick).to_string(), reads, "tick {tick}");
+    }
+    // Not in the song: a fourth beat of 3/4, an eighth beat of 7/8, a tick past its beat, and the cut part of bar 4.
+    for gone in [
+        Position::new(4, 3, 0),
+        Position::new(2, 7, 0),
+        Position::new(2, 0, 13_440),
+        Position::new(3, 3, 0),
+        Position::new(3, 6, 13_439),
+        Position::new(u64::MAX, 0, 0),
+    ] {
+        assert_eq!(map.tick_of(gone), None, "{gone}");
+    }
+    assert_eq!(map.tick_of(Position::new(3, 2, 13_439)), Some(three - 1));
+    assert_eq!(
+        Position::new(u64::MAX, u16::MAX, 0).to_string(),
+        "18446744073709551616.65536.0"
+    );
+}
+
+#[test]
+fn a_position_and_its_tick_are_one_place_everywhere() {
+    let mut rng = Rng(0x0b5e_55ed);
+    for _ in 0..300 {
+        let mut meters = vec![(
+            0,
+            1 + (rng.next_u64() % 19) as u16,
+            1u16 << (rng.next_u64() % 11),
+        )];
+        for _ in 0..rng.next_u64() % 6 {
+            let at = meters.last().unwrap().0 + 1 + (rng.next_u64() % (40 * PPQ as u64)) as Ticks;
+            meters.push((
+                at,
+                1 + (rng.next_u64() % 19) as u16,
+                1u16 << (rng.next_u64() % 11),
+            ));
+        }
+        let map = build(48_000, &[(0, 120_000)], &meters);
+        let end = meters.last().unwrap().0 + 60 * PPQ;
+        let mut ticks: Vec<Ticks> = (0..60)
+            .map(|_| (rng.next_u64() % end as u64) as Ticks)
+            .collect();
+        ticks.extend(meters.iter().flat_map(|m| [m.0, (m.0 - 1).max(0)]));
+        ticks.extend([0, MAX_TICKS - 1, MAX_TICKS]);
+        ticks.sort_unstable();
+        let mut last = None;
+        for &tick in &ticks {
+            let place = map.position_at(tick);
+            assert_eq!(map.tick_of(place), Some(tick), "{place} in {meters:?}");
+            assert!(
+                last.is_none_or(|(t, p)| (t < tick) == (p < place)),
+                "in order"
+            );
+            last = Some((tick, place));
+            // A bar line is where the grid says it is, and nowhere else.
+            let line = place.beat == 0 && place.tick == 0;
+            assert_eq!(
+                line,
+                tick == 0 || map.next_grid(tick - 1, Grid::Bar) == tick
+            );
+        }
+        assert_eq!(map.position_at(MAX_TICKS + 9), map.position_at(MAX_TICKS));
+        let mut past = map.position_at(MAX_TICKS);
+        past.tick += 1;
+        assert_eq!(map.tick_of(past), None);
+    }
 }

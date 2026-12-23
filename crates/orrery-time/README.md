@@ -123,6 +123,8 @@ conversion is an exact rational. You build the map once, off the audio thread; a
 - **`next_tempo_change(after)`** is the next piece start strictly after `after`, counting tick 0 and equal tempos.
 - **`next_grid(after, grid)`** is the next beat, bar or `n`-bar boundary strictly after `after`. Each meter's grid is
   counted from its own change, and every change is a boundary.
+- **`position_at(tick)`** is the bar, beat and tick to show a person (`Position`; it prints as `3.2.0`), and
+  **`tick_of(position)`** the tick of such a place, or `None` when the song has no such place.
 
 **Cost.** Each lookup is a binary search plus at most two 64-bit divisions, and allocates nothing.
 

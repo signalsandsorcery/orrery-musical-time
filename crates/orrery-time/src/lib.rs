@@ -22,7 +22,7 @@ mod map;
 
 pub use map::{
     Frame, Grid, MAX_DENOMINATOR, MAX_MILLI_BPM, MAX_SAMPLE_RATE, MAX_TICKS, MIN_MILLI_BPM,
-    MeterChange, PPQ, TempoChange, TempoMap, Ticks, TimeError, milli_bpm, ppq_to_ticks,
+    MeterChange, PPQ, Position, TempoChange, TempoMap, Ticks, TimeError, milli_bpm, ppq_to_ticks,
     ppq_to_ticks_exact, ticks_to_ppq,
 };
 

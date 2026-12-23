@@ -241,6 +241,42 @@ pub enum Grid {
     Bars(NonZeroU32),
 }
 
+/// A place as a person reads it: bar, beat in the bar, and ticks into the beat. All three count from 0; its `Display`
+/// writes the bar and the beat from 1, as a ruler does (`3.2.0`).
+///
+/// Bars run on through every meter change. A change always starts a bar, so the bar it falls into may be short.
+/// Positions order as the places do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub struct Position {
+    /// Bars before this one.
+    pub bar: u64,
+    /// Beats of the meter's denominator before this one, in the bar.
+    pub beat: u16,
+    /// Ticks into the beat, below `4 * PPQ / denominator`.
+    pub tick: u32,
+}
+
+impl Position {
+    /// A value of these fields, each counted from 0.
+    #[inline]
+    pub fn new(bar: u64, beat: u16, tick: u32) -> Position {
+        Position { bar, beat, tick }
+    }
+}
+
+impl fmt::Display for Position {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}.{}.{}",
+            u128::from(self.bar) + 1,
+            u32::from(self.beat) + 1,
+            self.tick
+        )
+    }
+}
+
 // ---- the map ----------------------------------------------------------------------------------------------------
 
 /// One tempo piece, precomputed: frames per tick is `p / q` in lowest terms, anchored at `frame`.
@@ -279,6 +315,8 @@ struct Piece {
 /// | `frame_at`, `tick_at_or_after` | a binary search over pieces, then two `u64` divisions |
 /// | `next_tempo_change` | a binary search |
 /// | `next_grid` | a binary search over meter changes, then one `i128` division |
+/// | `position_at` | a binary search over meter changes, then two `u64` divisions |
+/// | `tick_of` | a binary search over meter changes |
 ///
 /// None of them allocate, lock or make a syscall.
 ///
@@ -291,6 +329,8 @@ pub struct TempoMap {
     tempos: Vec<TempoChange>,
     /// The validated meter changes, as given.
     meters: Vec<MeterChange>,
+    /// One per meter change: the bars before it.
+    bars: Vec<u64>,
     /// One per tempo piece.
     pieces: Vec<Piece>,
     /// `frame_at(MAX_TICKS)`.
@@ -368,10 +408,23 @@ impl TempoMap {
             });
         }
 
+        let mut bars: Vec<u64> = Vec::with_capacity(meters.len());
+        for (i, change) in meters.iter().enumerate() {
+            bars.push(match i.checked_sub(1) {
+                None => 0,
+                // A change inside a bar cuts it short: it still counts.
+                Some(prev) => {
+                    let ticks = (change.at - meters[prev].at) as u64;
+                    bars[prev] + ticks.div_ceil(lengths(meters[prev]).1)
+                }
+            });
+        }
+
         let mut map = TempoMap {
             sample_rate,
             tempos: tempos.to_vec(),
             meters: meters.to_vec(),
+            bars,
             pieces,
             horizon_frame: 0,
         };
@@ -513,6 +566,49 @@ impl TempoMap {
             .saturating_sub(1);
         self.meters[j]
     }
+
+    /// The bar, beat and tick at `tick`, for a ruler or a position display. A negative tick gives the first place, a
+    /// tick past `MAX_TICKS` the one at `MAX_TICKS`.
+    #[inline]
+    pub fn position_at(&self, tick: Ticks) -> Position {
+        let tick = tick.clamp(0, MAX_TICKS);
+        let j = self
+            .meters
+            .partition_point(|m| m.at <= tick)
+            .saturating_sub(1);
+        let (beat, bar) = lengths(self.meters[j]);
+        let into = (tick - self.meters[j].at) as u64;
+        let in_bar = into % bar;
+        Position {
+            bar: self.bars[j] + into / bar,
+            // Below the numerator, and below a beat of at most 4 · PPQ ticks.
+            beat: (in_bar / beat) as u16,
+            tick: (in_bar % beat) as u32,
+        }
+    }
+
+    /// The tick of a bar, beat and tick: the exact inverse of [`TempoMap::position_at`].
+    ///
+    /// `None` when there is no such place: a beat the bar's meter does not have, a tick past the end of the beat, a
+    /// place in the part of a bar that a meter change cuts off, or one past `MAX_TICKS`.
+    #[inline]
+    pub fn tick_of(&self, position: Position) -> Option<Ticks> {
+        let j = self
+            .bars
+            .partition_point(|&b| b <= position.bar)
+            .saturating_sub(1);
+        let meter = self.meters[j];
+        let (beat, bar) = lengths(meter);
+        if position.beat >= meter.numerator || u64::from(position.tick) >= beat {
+            return None;
+        }
+        let into = (position.bar - self.bars[j])
+            .checked_mul(bar)?
+            .checked_add(u64::from(position.beat) * beat + u64::from(position.tick))?;
+        let tick = i64::try_from(into).ok()?.checked_add(meter.at)?;
+        let end = self.meters.get(j + 1).map_or(MAX_TICKS + 1, |m| m.at);
+        (tick < end).then_some(tick)
+    }
 }
 
 impl Default for TempoMap {
@@ -525,6 +621,14 @@ impl Default for TempoMap {
         )
         .expect("the default map is valid")
     }
+}
+
+/// The ticks in a beat and in a bar of `meter`, a validated meter (so both are whole and nonzero, and a bar is below
+/// 2³³).
+#[inline]
+fn lengths(meter: MeterChange) -> (u64, u64) {
+    let beat = 4 * PPQ as u64 / u64::from(meter.denominator);
+    (beat, beat * u64::from(meter.numerator))
 }
 
 /// The step of `grid` in ticks for `meter`, a validated meter (so the beat is whole and nonzero).

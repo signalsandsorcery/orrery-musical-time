@@ -7,6 +7,7 @@
 #[non_exhaustive] pub enum orrery_time::Grid
 #[non_exhaustive] pub enum orrery_time::TimeError
 #[non_exhaustive] pub struct orrery_time::MeterChange
+#[non_exhaustive] pub struct orrery_time::Position
 #[non_exhaustive] pub struct orrery_time::Tempo
 #[non_exhaustive] pub struct orrery_time::TempoChange
 #[non_exhaustive] pub struct orrery_time::TimedMidi
@@ -16,6 +17,7 @@ impl core::clone::Clone for orrery_time::TimedMidi
 impl core::clone::Clone for orrery_time::Transport
 impl core::clone::Clone for orrery_time::map::Grid
 impl core::clone::Clone for orrery_time::map::MeterChange
+impl core::clone::Clone for orrery_time::map::Position
 impl core::clone::Clone for orrery_time::map::TempoChange
 impl core::clone::Clone for orrery_time::map::TempoMap
 impl core::clone::Clone for orrery_time::map::TimeError
@@ -24,23 +26,29 @@ impl core::clone::TrivialClone for orrery_time::TimedMidi
 impl core::clone::TrivialClone for orrery_time::Transport
 impl core::clone::TrivialClone for orrery_time::map::Grid
 impl core::clone::TrivialClone for orrery_time::map::MeterChange
+impl core::clone::TrivialClone for orrery_time::map::Position
 impl core::clone::TrivialClone for orrery_time::map::TempoChange
 impl core::clone::TrivialClone for orrery_time::map::TimeError
 impl core::cmp::Eq for orrery_time::TimedMidi
 impl core::cmp::Eq for orrery_time::map::Grid
 impl core::cmp::Eq for orrery_time::map::MeterChange
+impl core::cmp::Eq for orrery_time::map::Position
 impl core::cmp::Eq for orrery_time::map::TempoChange
 impl core::cmp::Eq for orrery_time::map::TempoMap
 impl core::cmp::Eq for orrery_time::map::TimeError
+impl core::cmp::Ord for orrery_time::map::Position
 impl core::cmp::PartialEq for orrery_time::Tempo
 impl core::cmp::PartialEq for orrery_time::TimedMidi
 impl core::cmp::PartialEq for orrery_time::Transport
 impl core::cmp::PartialEq for orrery_time::map::Grid
 impl core::cmp::PartialEq for orrery_time::map::MeterChange
+impl core::cmp::PartialEq for orrery_time::map::Position
 impl core::cmp::PartialEq for orrery_time::map::TempoChange
 impl core::cmp::PartialEq for orrery_time::map::TempoMap
 impl core::cmp::PartialEq for orrery_time::map::TimeError
+impl core::cmp::PartialOrd for orrery_time::map::Position
 impl core::default::Default for orrery_time::Tempo
+impl core::default::Default for orrery_time::map::Position
 impl core::default::Default for orrery_time::map::TempoMap
 impl core::error::Error for orrery_time::map::TimeError
 impl core::fmt::Debug for orrery_time::Tempo
@@ -48,16 +56,20 @@ impl core::fmt::Debug for orrery_time::TimedMidi
 impl core::fmt::Debug for orrery_time::Transport
 impl core::fmt::Debug for orrery_time::map::Grid
 impl core::fmt::Debug for orrery_time::map::MeterChange
+impl core::fmt::Debug for orrery_time::map::Position
 impl core::fmt::Debug for orrery_time::map::TempoChange
 impl core::fmt::Debug for orrery_time::map::TempoMap
 impl core::fmt::Debug for orrery_time::map::TimeError
+impl core::fmt::Display for orrery_time::map::Position
 impl core::fmt::Display for orrery_time::map::TimeError
 impl core::hash::Hash for orrery_time::map::Grid
+impl core::hash::Hash for orrery_time::map::Position
 impl core::marker::Copy for orrery_time::Tempo
 impl core::marker::Copy for orrery_time::TimedMidi
 impl core::marker::Copy for orrery_time::Transport
 impl core::marker::Copy for orrery_time::map::Grid
 impl core::marker::Copy for orrery_time::map::MeterChange
+impl core::marker::Copy for orrery_time::map::Position
 impl core::marker::Copy for orrery_time::map::TempoChange
 impl core::marker::Copy for orrery_time::map::TimeError
 impl core::marker::Send for orrery_time::Tempo
@@ -65,6 +77,7 @@ impl core::marker::Send for orrery_time::TimedMidi
 impl core::marker::Send for orrery_time::Transport
 impl core::marker::Send for orrery_time::map::Grid
 impl core::marker::Send for orrery_time::map::MeterChange
+impl core::marker::Send for orrery_time::map::Position
 impl core::marker::Send for orrery_time::map::TempoChange
 impl core::marker::Send for orrery_time::map::TempoMap
 impl core::marker::Send for orrery_time::map::TimeError
@@ -73,6 +86,7 @@ impl core::marker::Sync for orrery_time::TimedMidi
 impl core::marker::Sync for orrery_time::Transport
 impl core::marker::Sync for orrery_time::map::Grid
 impl core::marker::Sync for orrery_time::map::MeterChange
+impl core::marker::Sync for orrery_time::map::Position
 impl core::marker::Sync for orrery_time::map::TempoChange
 impl core::marker::Sync for orrery_time::map::TempoMap
 impl core::marker::Sync for orrery_time::map::TimeError
@@ -90,6 +104,9 @@ pub const orrery_time::PPQ: orrery_time::map::Ticks = 26_880
 pub field orrery_time::MeterChange::at: orrery_time::map::Ticks
 pub field orrery_time::MeterChange::denominator: u16
 pub field orrery_time::MeterChange::numerator: u16
+pub field orrery_time::Position::bar: u64
+pub field orrery_time::Position::beat: u16
+pub field orrery_time::Position::tick: u32
 pub field orrery_time::Tempo::bar_origin_ppq: f64
 pub field orrery_time::Tempo::bpm: f64
 pub field orrery_time::Tempo::denominator: u16
@@ -116,6 +133,7 @@ pub field orrery_time::Transport::time_samples: u64
 pub field orrery_time::Transport::time_seconds: f64
 pub field orrery_time::Transport::time_sig: u32
 pub fn orrery_time::MeterChange::new(at: orrery_time::map::Ticks, numerator: u16, denominator: u16) -> orrery_time::map::MeterChange
+pub fn orrery_time::Position::new(bar: u64, beat: u16, tick: u32) -> orrery_time::map::Position
 pub fn orrery_time::Tempo::new(bpm: f64, numerator: u16, denominator: u16, bar_origin_ppq: f64) -> orrery_time::Tempo
 pub fn orrery_time::TempoChange::from_bpm(at: orrery_time::map::Ticks, bpm: f64) -> orrery_time::map::TempoChange
 pub fn orrery_time::TempoChange::new(at: orrery_time::map::Ticks, milli_bpm: u32) -> orrery_time::map::TempoChange
@@ -126,9 +144,11 @@ pub fn orrery_time::TempoMap::milli_bpm_at(&self, tick: orrery_time::map::Ticks)
 pub fn orrery_time::TempoMap::new(sample_rate: u32, tempos: &[orrery_time::map::TempoChange], meters: &[orrery_time::map::MeterChange]) -> core::result::Result<orrery_time::map::TempoMap, orrery_time::map::TimeError>
 pub fn orrery_time::TempoMap::next_grid(&self, after: orrery_time::map::Ticks, grid: orrery_time::map::Grid) -> orrery_time::map::Ticks
 pub fn orrery_time::TempoMap::next_tempo_change(&self, after: orrery_time::map::Ticks) -> core::option::Option<orrery_time::map::Ticks>
+pub fn orrery_time::TempoMap::position_at(&self, tick: orrery_time::map::Ticks) -> orrery_time::map::Position
 pub fn orrery_time::TempoMap::sample_rate(&self) -> u32
 pub fn orrery_time::TempoMap::tempos(&self) -> &[orrery_time::map::TempoChange]
 pub fn orrery_time::TempoMap::tick_at_or_after(&self, frame: orrery_time::map::Frame) -> orrery_time::map::Ticks
+pub fn orrery_time::TempoMap::tick_of(&self, position: orrery_time::map::Position) -> core::option::Option<orrery_time::map::Ticks>
 pub fn orrery_time::TimedMidi::new(frame: u64, bytes: [u8; 3]) -> orrery_time::TimedMidi
 pub fn orrery_time::Transport::at(pos: u64, loop_frames: u64, sample_rate: f64, tempo: orrery_time::Tempo, playing: bool) -> orrery_time::Transport
 pub fn orrery_time::Transport::at_ranged(pos: u64, loop_start: u64, loop_frames: u64, sample_rate: f64, tempo: orrery_time::Tempo, playing: bool) -> orrery_time::Transport
@@ -150,6 +170,7 @@ pub use orrery_time::MAX_TICKS = map::MAX_TICKS
 pub use orrery_time::MIN_MILLI_BPM = map::MIN_MILLI_BPM
 pub use orrery_time::MeterChange = map::MeterChange
 pub use orrery_time::PPQ = map::PPQ
+pub use orrery_time::Position = map::Position
 pub use orrery_time::TempoChange = map::TempoChange
 pub use orrery_time::TempoMap = map::TempoMap
 pub use orrery_time::Ticks = map::Ticks

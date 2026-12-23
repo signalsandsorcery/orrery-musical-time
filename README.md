@@ -42,6 +42,8 @@ and a full DAW engine can all share.
 - **Integer ticks and `TempoMap`**: musical positions as whole ticks at 26 880 per quarter note, and a tempo and meter
   map built once and then read-only. It converts ticks to frames and back exactly, with integer arithmetic that gives
   the same frames on every target, and finds the next tempo change and the next beat, bar or `n`-bar boundary.
+- **`Position`**: bar, beat and tick for a ruler or a position display (`3.2.0`), and exactly back to the tick. Bars run
+  on through meter changes, also when a change cuts a bar short.
 
 Every function is pure and safe to call from the audio callback: no allocation, no lock, no system call (building a
 `TempoMap` allocates, so do that off the audio thread). The hot
@@ -52,7 +54,6 @@ default instead of producing NaN.
 ### What is planned
 
 - **Tempo ramps** in the map.
-- **Display positions**: bar, beat and tick positions for showing a position to a person.
 - **Many named transports** on one timeline, each with its own play state, position and loop range, for apps that run
   several clocks at once (two decks, a clip launcher beside an arrangement, a looper).
 - **A clock trait** with a real host clock and a fake clock for tests.
