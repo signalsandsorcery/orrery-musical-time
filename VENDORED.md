@@ -1,7 +1,4 @@
 # Third-party sources
 
-Nothing third-party is committed to this repository. The build fetches, at pinned revisions:
-
-- the crates.io dependencies, at the versions in `Cargo.lock`.
-
-This file is a stub. The full one comes with the first public release.
+Nothing third-party is committed to this repository. `orrery-time` has no dependencies: `Cargo.lock` lists only the crate
+itself.
