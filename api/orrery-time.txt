@@ -1,5 +1,6 @@
 # The public API of orrery-time (tools/public-api.py; rustdoc JSON format_version 61, target aarch64-apple-darwin).
 # Regenerate: tools/public-api.py gen orrery-time; check: tools/public-api.py check.
+#[must_use] pub fn orrery_time::TempoChange::ramp(self) -> orrery_time::map::TempoChange
 #[must_use] pub fn orrery_time::frames_per_quarter(bpm: f64, sample_rate: f64) -> f64
 #[must_use] pub fn orrery_time::ppq_at(frames: i64, sample_rate: f64, bpm: f64, denominator: u16) -> f64
 #[must_use] pub fn orrery_time::quarters_per_bar(numerator: f64, denominator: f64) -> f64
@@ -97,6 +98,7 @@ pub const orrery_time::BF_PLAYING: u32 = _
 pub const orrery_time::BF_RECORDING: u32 = _
 pub const orrery_time::MAX_DENOMINATOR: u16 = 1_024
 pub const orrery_time::MAX_MILLI_BPM: u32 = 999_000
+pub const orrery_time::MAX_RAMP_TICKS: orrery_time::map::Ticks = _
 pub const orrery_time::MAX_SAMPLE_RATE: u32 = 768_000
 pub const orrery_time::MAX_TICKS: orrery_time::map::Ticks = _
 pub const orrery_time::MIN_MILLI_BPM: u32 = 1_000
@@ -113,10 +115,13 @@ pub field orrery_time::Tempo::denominator: u16
 pub field orrery_time::Tempo::numerator: u16
 pub field orrery_time::TempoChange::at: orrery_time::map::Ticks
 pub field orrery_time::TempoChange::milli_bpm: u32
+pub field orrery_time::TempoChange::ramp: bool
 pub field orrery_time::TimeError::BadMeter::denominator: u16
 pub field orrery_time::TimeError::BadMeter::index: usize
 pub field orrery_time::TimeError::BadMeter::numerator: u16
 pub field orrery_time::TimeError::MetersOutOfOrder::index: usize
+pub field orrery_time::TimeError::RampTooLong::index: usize
+pub field orrery_time::TimeError::RampWithoutEnd::index: usize
 pub field orrery_time::TimeError::TempoOutOfRange::index: usize
 pub field orrery_time::TimeError::TempoOutOfRange::milli_bpm: u32
 pub field orrery_time::TimeError::TemposOutOfOrder::index: usize
@@ -165,6 +170,7 @@ pub use orrery_time::Frame = map::Frame
 pub use orrery_time::Grid = map::Grid
 pub use orrery_time::MAX_DENOMINATOR = map::MAX_DENOMINATOR
 pub use orrery_time::MAX_MILLI_BPM = map::MAX_MILLI_BPM
+pub use orrery_time::MAX_RAMP_TICKS = map::MAX_RAMP_TICKS
 pub use orrery_time::MAX_SAMPLE_RATE = map::MAX_SAMPLE_RATE
 pub use orrery_time::MAX_TICKS = map::MAX_TICKS
 pub use orrery_time::MIN_MILLI_BPM = map::MIN_MILLI_BPM
@@ -190,6 +196,8 @@ pub variant orrery_time::TimeError::NoMeters
 pub variant orrery_time::TimeError::NoTempos
 pub variant orrery_time::TimeError::NotFinite
 pub variant orrery_time::TimeError::PositionOutOfRange(orrery_time::map::Ticks)
+pub variant orrery_time::TimeError::RampTooLong {}
+pub variant orrery_time::TimeError::RampWithoutEnd {}
 pub variant orrery_time::TimeError::SampleRateOutOfRange(u32)
 pub variant orrery_time::TimeError::TempoOutOfRange {}
 pub variant orrery_time::TimeError::TemposOutOfOrder {}

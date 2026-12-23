@@ -33,6 +33,9 @@ pub const MAX_MILLI_BPM: u32 = 999_000;
 /// The largest meter denominator a map accepts. Every power of two up to it makes a beat a whole number of ticks.
 pub const MAX_DENOMINATOR: u16 = 1_024;
 
+/// The longest tempo ramp a map accepts: 2³⁴ ticks (639 132 quarter notes), so that its exact arithmetic fits `i128`.
+pub const MAX_RAMP_TICKS: Ticks = 1 << 34;
+
 /// `PPQ` as the scale factor of [`ppq_to_ticks`].
 const PPQ_SCALE: u32 = PPQ as u32;
 
@@ -179,7 +182,8 @@ fn signed_ticks(s: Scaled) -> Result<Ticks, TimeError> {
 
 // ---- map input --------------------------------------------------------------------------------------------------
 
-/// A tempo piece: from `at` until the next piece, the tempo is held at `milli_bpm`.
+/// A tempo piece: from `at` until the next piece, the tempo is held at `milli_bpm`, or moves from it to the next piece's
+/// ([`TempoChange::ramp`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TempoChange {
@@ -187,20 +191,37 @@ pub struct TempoChange {
     pub at: Ticks,
     /// The tempo in thousandths of a quarter-note beat per minute (`MIN_MILLI_BPM ..= MAX_MILLI_BPM`).
     pub milli_bpm: u32,
+    /// The tempo moves from this change's to the next one's ([`TempoChange::ramp`]) instead of jumping there.
+    pub ramp: bool,
 }
 
 impl TempoChange {
-    /// A value of these fields. The struct is `#[non_exhaustive]`: a field added later (a ramp, for example) is
-    /// optional and starts at its default here.
+    /// A value of these fields. The struct is `#[non_exhaustive]`: a field added later is optional and starts
+    /// at its default here. The tempo is held: [`TempoChange::ramp`] makes it move.
     #[inline]
     pub fn new(at: Ticks, milli_bpm: u32) -> TempoChange {
-        TempoChange { at, milli_bpm }
+        TempoChange {
+            at,
+            milli_bpm,
+            ramp: false,
+        }
     }
 
     /// A piece at `at` with a float tempo, rounded to thousandths by [`milli_bpm`].
     #[inline]
     pub fn from_bpm(at: Ticks, bpm: f64) -> TempoChange {
         TempoChange::new(at, milli_bpm(bpm))
+    }
+
+    /// The same change as the start of a ramp: a ritardando or an accelerando up to the next change.
+    ///
+    /// The tempo moves evenly **over time**: halfway through the ramp's seconds it is halfway between the two tempos.
+    /// So a ramp of `n` quarter notes lasts as long as `n` quarter notes at the mean of its two tempos. A map refuses a
+    /// ramp with no change after it, and one longer than [`MAX_RAMP_TICKS`].
+    #[inline]
+    #[must_use]
+    pub fn ramp(self) -> TempoChange {
+        TempoChange { ramp: true, ..self }
     }
 }
 
@@ -290,6 +311,89 @@ struct Piece {
     p: u64,
     /// `mᵢ · 56 / g`, below 2²⁶.
     q: u64,
+    /// Set when the tempo moves; `p` and `q` are then not used.
+    ramp: Option<Ramp>,
+}
+
+/// A piece whose tempo moves evenly over time from `a` to `b`, in thousandths of a bpm, over `ticks`.
+///
+/// With `k = 56 / rate` ticks per frame and unit of tempo, the ramp lasts `2 · ticks / (k · (a + b))` frames, and after
+/// `f` of them it is at tick `k · a · f + k² · (b² − a²) · f² / (4 · ticks)`. Times `4 · ticks · rate²` that is a whole
+/// number, so which frame is the first at or after a tick is settled exactly. `ticks ≤ 2³⁴` and `rate < 2²⁷` keep every
+/// term below 2¹²⁶ up to the ramp's end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Ramp {
+    ticks: u64,
+    a: u32,
+    b: u32,
+    /// `fs · 125`.
+    rate: u64,
+    /// The whole ramp in frames, rounded up.
+    frames: u64,
+}
+
+impl Ramp {
+    fn new(ticks: u64, a: u32, b: u32, rate: u64) -> Ramp {
+        let mean = u128::from(TEMPO_FACTOR / 2) * (u128::from(a) + u128::from(b));
+        // Below 2³⁴ · 2²⁷ / (28 · 2 000), so it fits.
+        let frames = (u128::from(ticks) * u128::from(rate)).div_ceil(mean) as u64;
+        Ramp {
+            ticks,
+            a,
+            b,
+            rate,
+            frames,
+        }
+    }
+
+    /// `4 · ticks · rate²`: what one tick is in [`Ramp::reached`].
+    #[inline]
+    fn tick(&self) -> i128 {
+        4 * i128::from(self.ticks) * i128::from(self.rate) * i128::from(self.rate)
+    }
+
+    /// Where the ramp is after `f` frames, in `1 / tick()` ticks. Only before its end.
+    #[inline]
+    fn reached(&self, f: u64) -> i128 {
+        let (a, b, f) = (i128::from(self.a), i128::from(self.b), i128::from(f));
+        let step = i128::from(TEMPO_FACTOR) * f;
+        4 * i128::from(self.ticks) * a * i128::from(self.rate) * step
+            + (b * b - a * a) * step * step
+    }
+
+    /// The first frame at or after `d` ticks into the ramp, `d ≤ ticks`.
+    #[inline]
+    fn frame(&self, d: u64) -> u64 {
+        let target = i128::from(d) * self.tick();
+        let there = |f: u64| f >= self.frames || self.reached(f) >= target;
+        // The float is only a first guess, cut down to a whole frame. A ramp has fewer than 2⁴⁶ frames, so it is never a
+        // frame too far; the whole numbers decide.
+        let (a, b) = (f64::from(self.a), f64::from(self.b));
+        let now = (a * a + (b * b - a * a) * (d as f64 / self.ticks as f64)).sqrt();
+        let guess = 2.0 * d as f64 * self.rate as f64 / (TEMPO_FACTOR as f64 * (a + now));
+        let mut f = (guess as u64).min(self.frames);
+        while !there(f) {
+            f += 1;
+        }
+        f
+    }
+
+    /// The whole ticks reached after `f` frames, before the ramp's end.
+    #[inline]
+    fn ticks_after(&self, f: u64) -> u64 {
+        // Not negative, and below `ticks`.
+        (self.reached(f) / self.tick()) as u64
+    }
+
+    /// The tempo `d` ticks in, rounded to the nearest thousandth of a bpm.
+    #[inline]
+    fn milli_bpm(&self, d: u64) -> u32 {
+        let (a, b) = (u128::from(self.a), u128::from(self.b));
+        let (d, n) = (u128::from(d), u128::from(self.ticks));
+        // The square of the tempo moves evenly over the ticks; four times it, for the half that rounds. Below 2⁴².
+        let square = 4 * (a * a * (n - d) + b * b * d) / n;
+        (square as u64).isqrt().div_ceil(2) as u32
+    }
 }
 
 /// A tempo and meter map: built (and validated) off the audio thread, then read-only.
@@ -300,6 +404,10 @@ struct Piece {
 /// `pᵢ / qᵢ`. [`TempoMap::frame_at`] is `Fᵢ + ⌈(t − tᵢ) · pᵢ / qᵢ⌉`, with each `Fᵢ` precomputed. That is one
 /// ceiling from the piece's anchor, so rounding never accumulates within a piece. Every adjacent piece re-anchors,
 /// including one with an equal tempo, and pieces are never merged.
+///
+/// A ramp ([`TempoChange::ramp`]) is a piece of its own kind. Its tempo moves evenly over time, which makes the tick
+/// reached after a number of frames a quadratic with whole coefficients. The first frame at or after a tick is found by
+/// comparing whole numbers, rounded up from the same anchor, so it too is the same on every target.
 ///
 /// # Overflow
 ///
@@ -313,6 +421,7 @@ struct Piece {
 /// | Lookup | Cost |
 /// |---|---|
 /// | `frame_at`, `tick_at_or_after` | a binary search over pieces, then two `u64` divisions |
+/// | the same two within a ramp | the search, then a few `i128` products (`frame_at`) or one `i128` division |
 /// | `next_tempo_change` | a binary search |
 /// | `next_grid` | a binary search over meter changes, then one `i128` division |
 /// | `position_at` | a binary search over meter changes, then two `u64` divisions |
@@ -335,6 +444,17 @@ pub struct TempoMap {
     pieces: Vec<Piece>,
     /// `frame_at(MAX_TICKS)`.
     horizon_frame: Frame,
+}
+
+impl Piece {
+    /// The frames from the piece's start to `d` ticks into it, rounded up.
+    #[inline]
+    fn frames_in(&self, d: u64) -> u64 {
+        match &self.ramp {
+            None => ceil_mul_div(d, self.p, self.q),
+            Some(ramp) => ramp.frame(d),
+        }
+    }
 }
 
 /// Euclid's gcd.
@@ -376,6 +496,8 @@ impl TempoMap {
     /// - The meters follow the same order and range rules.
     /// - Each numerator is at least 1, and each denominator is a power of two in `1 ..= MAX_DENOMINATOR`.
     ///
+    /// - A ramp ([`TempoChange::ramp`]) has a tempo after it, at most `MAX_RAMP_TICKS` away.
+    ///
     /// The first rule broken is reported.
     pub fn new(
         sample_rate: u32,
@@ -390,13 +512,11 @@ impl TempoMap {
 
         let rate_term = u64::from(sample_rate) * RATE_FACTOR;
         let mut pieces: Vec<Piece> = Vec::with_capacity(tempos.len());
-        for change in tempos {
+        for (i, change) in tempos.iter().enumerate() {
             let frame = match pieces.last() {
                 None => 0,
                 // Fᵢ₊₁ = frame_at(tᵢ₊₁) evaluated with piece i; the starts increase, so the difference is positive.
-                Some(prev) => {
-                    prev.frame + ceil_mul_div((change.at - prev.start) as u64, prev.p, prev.q)
-                }
+                Some(prev) => prev.frames_in((change.at - prev.start) as u64) + prev.frame,
             };
             let tempo_term = u64::from(change.milli_bpm) * TEMPO_FACTOR;
             let g = gcd(rate_term, tempo_term);
@@ -405,6 +525,10 @@ impl TempoMap {
                 frame,
                 p: rate_term / g,
                 q: tempo_term / g,
+                ramp: tempos.get(i + 1).filter(|_| change.ramp).map(|next| {
+                    let ticks = (next.at - change.at) as u64;
+                    Ramp::new(ticks, change.milli_bpm, next.milli_bpm, rate_term)
+                }),
             });
         }
 
@@ -477,7 +601,7 @@ impl TempoMap {
             .partition_point(|p| p.start <= tick)
             .saturating_sub(1);
         let piece = &self.pieces[i];
-        piece.frame + ceil_mul_div((tick - piece.start) as u64, piece.p, piece.q)
+        piece.frame + piece.frames_in((tick - piece.start) as u64)
     }
 
     /// The least tick `t ≥ 0` with `frame_at(t) ≥ frame`.
@@ -503,14 +627,17 @@ impl TempoMap {
         // most at the next piece's start (whose frame is at least `frame`), or at most `MAX_TICKS` in the last
         // piece (frame ≤ frame_at(MAX_TICKS)). So it is below 2⁵⁰.
         let g = frame - piece.frame;
-        let d = floor_mul_div(g - 1, piece.q, piece.p) + 1;
+        let d = match &piece.ramp {
+            None => floor_mul_div(g - 1, piece.q, piece.p),
+            Some(ramp) => ramp.ticks_after(g - 1),
+        } + 1;
         piece.start + d as i64
     }
 
     /// The least tempo-piece start strictly after `after`.
     ///
     /// Every piece start counts, including tick 0 (`next_tempo_change(-1) == Some(0)`) and a start whose tempo
-    /// equals the previous piece's.
+    /// equals the previous piece's. Within a ramp the tempo also moves between two starts.
     #[inline]
     pub fn next_tempo_change(&self, after: Ticks) -> Option<Ticks> {
         let i = self.pieces.partition_point(|p| p.start <= after);
@@ -547,14 +674,20 @@ impl TempoMap {
         next.min(i128::from(MAX_TICKS) + 1) as i64
     }
 
-    /// The tempo in effect at `tick`, in thousandths of a bpm (the first piece's for a negative tick).
+    /// The tempo at `tick`, in thousandths of a bpm (the first piece's for a negative tick). Within a ramp it is where the
+    /// ramp has come to, to the nearest thousandth.
     #[inline]
     pub fn milli_bpm_at(&self, tick: Ticks) -> u32 {
         let i = self
-            .tempos
-            .partition_point(|t| t.at <= tick)
+            .pieces
+            .partition_point(|p| p.start <= tick)
             .saturating_sub(1);
-        self.tempos[i].milli_bpm
+        match &self.pieces[i].ramp {
+            Some(ramp) if tick > self.pieces[i].start => {
+                ramp.milli_bpm((tick - self.pieces[i].start) as u64)
+            }
+            _ => self.tempos[i].milli_bpm,
+        }
     }
 
     /// The meter change in effect at `tick`: the last at or before it (the first for a negative tick).
@@ -664,6 +797,15 @@ fn check_tempos(tempos: &[TempoChange]) -> Result<(), TimeError> {
                 milli_bpm: change.milli_bpm,
             });
         }
+        if change.ramp {
+            match tempos.get(index + 1) {
+                None => return Err(TimeError::RampWithoutEnd { index }),
+                Some(next) if next.at.saturating_sub(change.at) > MAX_RAMP_TICKS => {
+                    return Err(TimeError::RampTooLong { index });
+                }
+                Some(_) => {}
+            }
+        }
     }
     Ok(())
 }
@@ -721,6 +863,16 @@ pub enum TimeError {
         /// Its tempo, in thousandths of a bpm.
         milli_bpm: u32,
     },
+    /// A tempo ramp has no tempo after it to go to.
+    RampWithoutEnd {
+        /// The piece's index.
+        index: usize,
+    },
+    /// A tempo ramp is longer than `MAX_RAMP_TICKS`.
+    RampTooLong {
+        /// The piece's index.
+        index: usize,
+    },
     /// There are no meter changes.
     NoMeters,
     /// The first meter change is not at tick 0; this is its tick.
@@ -765,6 +917,15 @@ impl fmt::Display for TimeError {
                 f,
                 "tempo {index} is {milli_bpm} thousandths of a bpm, outside {MIN_MILLI_BPM} to {MAX_MILLI_BPM}"
             ),
+            TimeError::RampWithoutEnd { index } => {
+                write!(f, "tempo {index} is a ramp with no tempo after it")
+            }
+            TimeError::RampTooLong { index } => {
+                write!(
+                    f,
+                    "tempo {index} is a ramp longer than {MAX_RAMP_TICKS} ticks"
+                )
+            }
             TimeError::NoMeters => write!(f, "a tempo map needs at least one meter"),
             TimeError::FirstMeterNotAtZero(at) => {
                 write!(f, "the first meter starts at tick {at}, not 0")

@@ -123,10 +123,13 @@ conversion is an exact rational. You build the map once, off the audio thread; a
 - **`next_tempo_change(after)`** is the next piece start strictly after `after`, counting tick 0 and equal tempos.
 - **`next_grid(after, grid)`** is the next beat, bar or `n`-bar boundary strictly after `after`. Each meter's grid is
   counted from its own change, and every change is a boundary.
+- **`milli_bpm_at(tick)`** is the tempo there. A piece made with **`TempoChange::ramp()`** moves to the next piece's tempo
+  evenly over time: four quarter notes from 60 to 120 bpm take as long as four at 90.
 - **`position_at(tick)`** is the bar, beat and tick to show a person (`Position`; it prints as `3.2.0`), and
   **`tick_of(position)`** the tick of such a place, or `None` when the song has no such place.
 
-**Cost.** Each lookup is a binary search plus at most two 64-bit divisions, and allocates nothing.
+**Cost.** Each lookup is a binary search plus at most two 64-bit divisions, and allocates nothing. Within a ramp it is a
+few 128-bit products or one 128-bit division instead: several times the cost, still well under a microsecond.
 
 **Range.** Positions run up to `MAX_TICKS = 2⁵⁰`, sample rates from 1 to 768 000 Hz, and tempos from 1 to 999 bpm.
 Past the horizon, results saturate.
@@ -183,7 +186,7 @@ Windows and Linux are in progress across the ecosystem.
 
 ## Planned
 
-Tempo ramps in the map, bar, beat and tick positions for display, many named transports on one timeline, a clock trait with a fake clock for tests, quantisation helpers, and
+Many named transports on one timeline, a clock trait with a fake clock for tests, quantisation helpers, and
 richer MIDI events. None of these exist yet.
 
 ## Licence

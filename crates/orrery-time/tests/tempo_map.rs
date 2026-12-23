@@ -5,9 +5,9 @@
 use core::num::NonZeroU32;
 
 use orrery_time::{
-    Frame, Grid, MAX_DENOMINATOR, MAX_MILLI_BPM, MAX_SAMPLE_RATE, MAX_TICKS, MIN_MILLI_BPM,
-    MeterChange, PPQ, Position, TempoChange, TempoMap, Ticks, TimeError, milli_bpm, ppq_to_ticks,
-    ppq_to_ticks_exact, ticks_to_ppq,
+    Frame, Grid, MAX_DENOMINATOR, MAX_MILLI_BPM, MAX_RAMP_TICKS, MAX_SAMPLE_RATE, MAX_TICKS,
+    MIN_MILLI_BPM, MeterChange, PPQ, Position, TempoChange, TempoMap, Ticks, TimeError, milli_bpm,
+    ppq_to_ticks, ppq_to_ticks_exact, ticks_to_ppq,
 };
 
 // ---- helpers ----------------------------------------------------------------------------------------------------
@@ -804,4 +804,205 @@ fn a_position_and_its_tick_are_one_place_everywhere() {
         past.tick += 1;
         assert_eq!(map.tick_of(past), None);
     }
+}
+
+// ---- tempo ramps ------------------------------------------------------------------------------------------------
+
+/// A map in 4/4 whose tempos marked `true` are ramps.
+fn ramps(rate: u32, tempos: &[(Ticks, u32, bool)]) -> Result<TempoMap, TimeError> {
+    let tempos: Vec<TempoChange> = tempos
+        .iter()
+        .map(|&(at, m, ramp)| {
+            let change = TempoChange::new(at, m);
+            if ramp { change.ramp() } else { change }
+        })
+        .collect();
+    TempoMap::new(rate, &tempos, &[MeterChange::new(0, 4, 4)])
+}
+
+#[test]
+fn a_ramp_lasts_as_long_as_its_mean_tempo() {
+    // 60 to 120 bpm over four quarter notes from the second bar, then 120. The mean is 90 bpm: 4 · 60 / 90 s, 128 000
+    // frames. Halfway through that time the tempo is 90, after 4/3 s at a mean of 75 bpm: 5/3 quarter notes.
+    let bar = 4 * PPQ;
+    let up = ramps(
+        48_000,
+        &[
+            (0, 60_000, false),
+            (bar, 60_000, true),
+            (2 * bar, 120_000, false),
+        ],
+    )
+    .unwrap();
+    assert_eq!(up.frame_at(bar), 192_000);
+    assert_eq!(up.frame_at(2 * bar), 192_000 + 128_000);
+    let middle = bar + 5 * PPQ / 3;
+    assert_eq!(up.frame_at(middle), 192_000 + 64_000);
+    assert_eq!(up.tick_at_or_after(192_000 + 64_000), middle);
+    assert_eq!(up.milli_bpm_at(middle), 90_000);
+    assert_eq!(
+        (up.milli_bpm_at(bar - 1), up.milli_bpm_at(bar)),
+        (60_000, 60_000)
+    );
+    assert_eq!(up.milli_bpm_at(2 * bar), 120_000);
+    assert_eq!(up.frame_at(3 * bar), 192_000 + 128_000 + 96_000);
+    // Slowing down takes as long and passes 90 at the same time, 7/3 quarter notes in.
+    let down = ramps(48_000, &[(0, 120_000, true), (bar, 60_000, false)]).unwrap();
+    assert_eq!(down.frame_at(bar), 128_000);
+    assert_eq!(down.frame_at(7 * PPQ / 3), 64_000);
+    assert_eq!(down.milli_bpm_at(7 * PPQ / 3), 90_000);
+}
+
+#[test]
+fn a_ramp_goes_where_a_clock_whose_tempo_moves_every_frame_goes() {
+    for (from, to) in [(60_000u32, 174_321u32), (174_321, 60_000), (999_000, 1_000)] {
+        let ticks = 6 * PPQ;
+        let map = ramps(8_000, &[(0, from, true), (ticks, to, false)]).unwrap();
+        let seconds = ticks as f64 / PPQ as f64 * 60_000.0 / (f64::from(from + to) / 2.0);
+        // The tempo at the middle of each frame, held for that frame.
+        let (mut at, mut frame) = (0.0f64, 0u64);
+        while (frame as f64 + 1.0) / 8_000.0 < seconds {
+            let way = (frame as f64 + 0.5) / 8_000.0 / seconds;
+            let bpm = (f64::from(from) + way * (f64::from(to) - f64::from(from))) / 1_000.0;
+            at += bpm / 60.0 / 8_000.0 * PPQ as f64;
+            frame += 1;
+            // The first tick after this frame's time.
+            if frame % 97 == 0 {
+                assert!(
+                    (map.tick_at_or_after(frame + 1) as f64 - at).abs() < 1.001,
+                    "{from} to {to}, frame {frame}"
+                );
+                let got = map.frame_at(at.round() as Ticks);
+                assert!(
+                    got.abs_diff(frame) <= 1,
+                    "{from} to {to}: {got}, not {frame}"
+                );
+            }
+        }
+        assert!(frame > 1_000);
+    }
+}
+
+#[test]
+fn a_ramp_between_equal_tempos_is_a_steady_tempo() {
+    let mut rng = Rng(0x5ead_1e55);
+    for _ in 0..200 {
+        let rate = 1 + (rng.next_u64() % u64::from(MAX_SAMPLE_RATE)) as u32;
+        let bpm = MIN_MILLI_BPM + (rng.next_u64() % 998_001) as u32;
+        let end = 1 + (rng.next_u64() % (MAX_RAMP_TICKS as u64)) as Ticks;
+        let steady = ramps(rate, &[(0, bpm, false), (end, 90_000, false)]).unwrap();
+        // The one tempo, said twice: a ramp from it to itself, then the jump.
+        let split = 1 + (rng.next_u64() % end as u64) as Ticks;
+        let ramp = ramps(rate, &[(0, bpm, true), (end, bpm, false)]).unwrap();
+        for tick in [1, split, end - 1, end] {
+            assert_eq!(
+                ramp.frame_at(tick),
+                steady.frame_at(tick),
+                "{rate} Hz, {bpm}, {tick} of {end}"
+            );
+            assert_eq!(ramp.milli_bpm_at(tick), bpm);
+        }
+        let frame = steady.frame_at(split);
+        assert_eq!(ramp.tick_at_or_after(frame), steady.tick_at_or_after(frame));
+    }
+}
+
+#[test]
+fn ticks_and_frames_stay_one_order_through_ramps() {
+    let mut rng = Rng(0x0ff_beef);
+    let edges = [MIN_MILLI_BPM, MAX_MILLI_BPM];
+    for round in 0..600 {
+        let rate = [1, 8_000, 44_100, 48_000, MAX_SAMPLE_RATE][(rng.next_u64() % 5) as usize];
+        // Ramps of one tick up to the longest.
+        let longest = 1u64 << (rng.next_u64() % 35);
+        let mut tempos = Vec::new();
+        let mut at = 0;
+        for _ in 0..1 + rng.next_u64() % 6 {
+            let bpm = match rng.next_u64() % 4 {
+                0 => edges[(rng.next_u64() % 2) as usize],
+                _ => MIN_MILLI_BPM + (rng.next_u64() % 998_001) as u32,
+            };
+            tempos.push((at, bpm, !rng.next_u64().is_multiple_of(4)));
+            at += 1 + (rng.next_u64() % longest) as Ticks;
+        }
+        tempos.last_mut().unwrap().2 = false;
+        let map = ramps(rate, &tempos).unwrap();
+        let mut ticks: Vec<Ticks> = (0..40)
+            .map(|_| (rng.next_u64() % at as u64) as Ticks)
+            .collect();
+        ticks.extend(tempos.iter().flat_map(|t| [(t.0 - 1).max(0), t.0, t.0 + 1]));
+        ticks.sort_unstable();
+        for pair in ticks.windows(2) {
+            assert!(
+                map.frame_at(pair[0]) <= map.frame_at(pair[1]),
+                "round {round}: {pair:?} in {tempos:?}"
+            );
+        }
+        for &tick in &ticks {
+            let frame = map.frame_at(tick);
+            for f in [frame.saturating_sub(1), frame, frame + 1] {
+                let least = map.tick_at_or_after(f);
+                assert!(
+                    map.frame_at(least) >= f,
+                    "round {round}: frame {f} in {tempos:?} at {rate}"
+                );
+                assert!(
+                    least == 0 || map.frame_at(least - 1) < f,
+                    "round {round}: frame {f} in {tempos:?} at {rate}"
+                );
+            }
+            let (now, i) = (
+                map.milli_bpm_at(tick),
+                tempos.partition_point(|t| t.0 <= tick) - 1,
+            );
+            let (a, b) = (
+                tempos[i].1,
+                tempos
+                    .get(i + 1)
+                    .filter(|_| tempos[i].2)
+                    .map_or(tempos[i].1, |t| t.1),
+            );
+            // The square of the tempo moves evenly over the ticks.
+            let next = tempos.get(i + 1).map_or(tick + 1, |t| t.0);
+            let way = (tick - tempos[i].0) as f64 / (next - tempos[i].0) as f64;
+            let square = f64::from(a).powi(2) * (1.0 - way) + f64::from(b).powi(2) * way;
+            assert!(
+                (f64::from(now) - square.sqrt()).abs() < 0.501,
+                "{now}, not {}",
+                square.sqrt()
+            );
+            assert!(
+                (a.min(b)..=a.max(b)).contains(&now),
+                "{now} between {a} and {b}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_ramp_to_nowhere_and_one_too_long_are_refused() {
+    let nowhere = ramps(48_000, &[(0, 90_000, false), (9, 60_000, true)]).unwrap_err();
+    assert_eq!(nowhere, TimeError::RampWithoutEnd { index: 1 });
+    assert_eq!(
+        nowhere.to_string(),
+        "tempo 1 is a ramp with no tempo after it"
+    );
+    let long = |ticks| {
+        ramps(
+            MAX_SAMPLE_RATE,
+            &[(0, MAX_MILLI_BPM, true), (ticks, MIN_MILLI_BPM, false)],
+        )
+    };
+    let refused = long(MAX_RAMP_TICKS + 1).unwrap_err();
+    assert_eq!(refused, TimeError::RampTooLong { index: 0 });
+    assert!(refused.to_string().contains("longer than"));
+    // The longest, at the fastest rate and between the furthest tempos: right at its last tick.
+    let map = long(MAX_RAMP_TICKS).unwrap();
+    let end = map.frame_at(MAX_RAMP_TICKS);
+    assert_eq!(
+        u128::from(end),
+        (MAX_RAMP_TICKS as u128 * 768_000 * 125).div_ceil(28 * 1_000_000)
+    );
+    assert!(map.frame_at(MAX_RAMP_TICKS - 1) <= end);
+    assert_eq!(map.tick_at_or_after(end + 1), MAX_RAMP_TICKS + 1);
 }

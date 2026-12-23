@@ -19,6 +19,10 @@ Orrery is pre-1.0: a minor release may change the public API. Each such change i
   - `next_tempo_change`;
   - `next_grid`, with `Grid::{Beat, Bar, Bars(n)}`.
 
+  A tempo is held until the next one, or ramps to it: `TempoChange::ramp` (field `ramp`). The tempo moves evenly over time,
+  so a ramp lasts as long as its mean tempo would, and its frames are as exact as a held tempo's. `milli_bpm_at` says
+  where a ramp has come to. A ramp without a tempo after it, or longer than `MAX_RAMP_TICKS` (2³⁴ ticks), is refused.
+
   For showing a place to a person, `position_at` gives a `Position` (bar, beat and tick, counted from 0, written from 1:
   `3.2.0`) and `tick_of` goes back exactly, or says that there is no such place. Bars run on through meter changes; a
   change inside a bar cuts it short.
