@@ -23,6 +23,8 @@ and a full DAW engine can all share.
 
 ### What exists today
 
+This is the main branch. "From 0.4.1" marks what version 0.4.0 does not have.
+
 - **`Tempo`**: the tempo and meter a clock runs at (beats per minute, time signature), plus the musical position
   where the current meter's bar grid starts. That origin lets a clock with a meter change count bars from where the
   new meter began, not from zero.
@@ -42,10 +44,10 @@ and a full DAW engine can all share.
 - **Integer ticks and `TempoMap`**: musical positions as whole ticks at 26 880 per quarter note, and a tempo and meter
   map built once and then read-only. It converts ticks to frames and back exactly, with integer arithmetic that gives
   the same frames on every target, and finds the next tempo change and the next beat, bar or `n`-bar boundary.
-  A tempo can be held or ramp to the next one (a ritardando, an accelerando), just as exactly.
-- **`Position`**: bar, beat and tick for a ruler or a position display (`3.2.0`), and exactly back to the tick. Bars run
+  A tempo can be held or, from 0.4.1, ramp to the next one (a ritardando, an accelerando), just as exactly.
+- **`Position`** (from 0.4.1): bar, beat and tick for a ruler or a position display (`3.2.0`), and exactly back to the tick. Bars run
   on through meter changes, also when a change cuts a bar short.
-- **Lines for notes** (`Lines`, `nearest_line`, `toward`): the line nearest to a tick, a note value apart, plain or in
+- **Lines for notes** (from 0.4.1; `Lines`, `nearest_line`, `toward`): the line nearest to a tick, a note value apart, plain or in
   triplets, with swing; and a tick moved a part of the way to its line. This is the arithmetic for correcting the
   timing of played notes. The lines of each bar count from its bar line, in whole ticks.
 
@@ -71,8 +73,17 @@ default instead of producing NaN.
 
 ## Quick start
 
-`orrery-time` is on [crates.io](https://crates.io/crates/orrery-time): `cargo add orrery-time` (no features). To follow
-this branch instead, add it as a git dependency on this repository.
+You need [Rust](https://rustup.rs) 1.99.1 or later. On Windows, its installer also offers the C++ build tools that it needs. On a new Linux
+machine, also install a C linker (`sudo apt install build-essential` on Ubuntu). Then, in your project's folder (`cargo new my-app` makes one):
+
+```sh
+cargo add orrery-time
+```
+
+It is on [crates.io](https://crates.io/crates/orrery-time) and has no features to choose. To follow the main branch instead:
+`cargo add orrery-time --git https://github.com/signalsandsorcery/orrery-musical-time`.
+
+`frame_at` rounds up: it gives the first frame that is not before the tick.
 
 The crate's running example, where a looping 7/8 clock at 120 bpm stands at the start of a few 512-frame blocks:
 
@@ -132,9 +143,9 @@ A metronome uses `bar_start` to find the downbeat. The structs are `#[non_exhaus
 ## Design principles
 
 - **Pure and callback-safe.** Plain data and pure functions. No threads, no I/O, no allocation on any path the audio
-  thread reaches. The planned maps will be built on a control thread and read without allocating.
-- **Exact and predictable.** A constant meter gives the plain `floor(ppq / bar) * bar` bit for bit, and the planned
-  maps will be tested to round trip from frame to quarter note and back. Edge cases (positions before an origin, loop wraps,
+  thread reaches. A tempo map is built on a control thread and read without allocating.
+- **Exact and predictable.** A constant meter gives the plain `floor(ppq / bar) * bar` bit for bit, and the tempo
+  map's round trips between ticks and frames are tested. Edge cases (positions before an origin, loop wraps,
   invalid inputs) are defined and tested, not left to chance.
 - **No global state.** Every clock is a value you own.
 - **No dependencies.** It should be cheap to add to anything, including a plugin or a game.

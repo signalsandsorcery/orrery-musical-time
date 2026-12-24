@@ -13,7 +13,8 @@ the open-source audio components its apps are built from.
 
 An audio callback counts frames; a plugin, a sequencer or a metronome needs quarter notes, bars and loop points.
 `orrery-time` is that translation as plain data and pure functions, with no dependencies and no unsafe code. It is
-the whole of Orrery today.
+the whole of Orrery today: the block arithmetic below, and [integer time and the tempo map](#integer-time-and-the-tempo-map).
+Tempo ramps, `Position` and `Lines` are there from version 0.4.1.
 
 - `Tempo`: the tempo (beats per minute) and time signature a clock runs at, plus `bar_origin_ppq`, the quarter
   note where the current meter's bar grid starts, so a clock whose meter changed counts bars from the change, not
@@ -43,7 +44,7 @@ Orrery is in the bottom row of Signals & Sorcery, beside Runecraft, and depends 
 
 - [Summoner](https://signalsandsorcery.com/components/summoner-plugin-host/) uses `Tempo`, `Transport` and the
   chase offsets to give hosted plugins their transport and to chase held notes. It uses them today.
-- The planned timeline, session and graph components will use the same types.
+- [Procession](https://signalsandsorcery.com/components/procession-timeline-engine/) places the events of a timeline with `TempoMap`.
 
 What it deliberately does not do: no scheduling (which note plays in a block is a sequencer's decision), no clock of
 its own (it never reads the system clock or owns a thread), no MIDI input or output, no project data.
@@ -186,13 +187,12 @@ even, and `ticks_to_ppq` converts back. Within the range, the round trip is exac
 
 ## Platform support
 
-Pure Rust with no dependencies, so it builds wherever Rust does. It is exercised daily on macOS (Apple silicon);
-Windows and Linux are in progress across the ecosystem.
+Pure Rust with no dependencies, so it builds wherever Rust does. It is tested automatically on macOS,
+Windows and Linux.
 
 ## Planned
 
-Many named transports on one timeline, a clock trait with a fake clock for tests, quantisation helpers, and
-richer MIDI events. None of these exist yet.
+Many named transports on one timeline, a clock trait with a fake clock for tests, and richer MIDI events. None of these exist yet.
 
 ## Licence
 

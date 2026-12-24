@@ -1,6 +1,6 @@
 [package]
 name = "orrery-time"
-description = "The musical clock's pure arithmetic: tempo and meter, the bar start, the chase offsets, and a MIDI event timed against the loop start; no dependencies, no unsafe code"
+description = "Musical time for audio programs: exact tempo and meter maps with ramps, bars and beats, grid lines, loops and a plug-in's transport, with no dependencies and no unsafe code"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
