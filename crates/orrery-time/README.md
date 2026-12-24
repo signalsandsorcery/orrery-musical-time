@@ -127,6 +127,11 @@ conversion is an exact rational. You build the map once, off the audio thread; a
   evenly over time: four quarter notes from 60 to 120 bpm take as long as four at 90.
 - **`position_at(tick)`** is the bar, beat and tick to show a person (`Position`; it prints as `3.2.0`), and
   **`tick_of(position)`** the tick of such a place, or `None` when the song has no such place.
+- **`nearest_line(tick, lines)`** is the line nearest to a tick, for correcting the timing of a played note. `Lines`
+  are a note value apart (`Lines::of(16)` for sixteenths), plain or `.triplets()`, with `.swing(per_mille)` if every
+  second line of a bar is to come later. The lines of each bar count from its bar line, and half way goes to the
+  later line. **`toward(tick, line, per_mille)`** moves a tick a part of the way to its line, in whole ticks: 0 leaves
+  it, 1000 puts it on the line.
 
 **Cost.** Each lookup is a binary search plus at most two 64-bit divisions, and allocates nothing. Within a ramp it is a
 few 128-bit products or one 128-bit division instead: several times the cost, still well under a microsecond.

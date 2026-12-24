@@ -21,9 +21,9 @@
 mod map;
 
 pub use map::{
-    Frame, Grid, MAX_DENOMINATOR, MAX_MILLI_BPM, MAX_RAMP_TICKS, MAX_SAMPLE_RATE, MAX_TICKS,
+    Frame, Grid, Lines, MAX_DENOMINATOR, MAX_MILLI_BPM, MAX_RAMP_TICKS, MAX_SAMPLE_RATE, MAX_TICKS,
     MIN_MILLI_BPM, MeterChange, PPQ, Position, TempoChange, TempoMap, Ticks, TimeError, milli_bpm,
-    ppq_to_ticks, ppq_to_ticks_exact, ticks_to_ppq,
+    ppq_to_ticks, ppq_to_ticks_exact, ticks_to_ppq, toward,
 };
 
 /// A timed MIDI event of a bridged instrument, at a frame relative to the loop start (or frame 0 without a loop).

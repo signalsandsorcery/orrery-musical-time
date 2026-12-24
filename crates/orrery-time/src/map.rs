@@ -262,6 +262,93 @@ pub enum Grid {
     Bars(NonZeroU32),
 }
 
+/// Lines to put notes on, for [`TempoMap::nearest_line`]: one note value apart, plain or in triplets, with or without
+/// swing.
+///
+/// The lines of a bar count from its bar line: line 0 is the bar line, and every bar begins anew. So a bar that the
+/// lines do not divide (triplets of quarter notes in 7/8, or a bar that a meter change cuts short) ends with a shorter
+/// gap, and the next bar line is a line again.
+///
+/// With swing, every second line of a bar comes later: lines 1, 3, 5 and so on. Line 0 never moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Lines {
+    /// From one line to the next, without swing. At least 70 ticks.
+    step: Ticks,
+    /// Where the second line of each pair lies, in thousandths of the pair: 500 is no swing.
+    swing: u16,
+}
+
+impl Lines {
+    /// Lines one `1/note` note apart: 4 gives quarter notes, 16 sixteenths. `note` is a power of two from 1 to
+    /// [`MAX_DENOMINATOR`], as a meter's denominator is; anything else gives `None`.
+    #[inline]
+    pub fn of(note: u16) -> Option<Lines> {
+        let whole = note.is_power_of_two() && note <= MAX_DENOMINATOR;
+        whole.then(|| Lines {
+            step: 4 * PPQ / Ticks::from(note),
+            swing: 500,
+        })
+    }
+
+    /// The same note value in triplets: three lines in the time of two. Sixteenths become sixteenth triplets, two
+    /// thirds as far apart. Exact for every note value, because [`PPQ`] holds the 3. Asked twice, it is done once.
+    #[inline]
+    pub fn triplets(self) -> Lines {
+        let whole_note = 4 * PPQ;
+        // A plain step divides the whole note by a power of two. One in triplets does not.
+        let plain =
+            whole_note % self.step == 0 && ((whole_note / self.step) as u64).is_power_of_two();
+        Lines {
+            step: if plain { self.step / 3 * 2 } else { self.step },
+            ..self
+        }
+    }
+
+    /// Swing: the second line of each pair lies at `per_mille` thousandths of the pair, to the nearest tick (half a
+    /// tick goes later). 500 is no swing, 667 is nearly a triplet, 750 a dotted note. Below 500 counts as 500 and above
+    /// 750 as 750.
+    #[inline]
+    pub fn swing(self, per_mille: u16) -> Lines {
+        Lines {
+            swing: per_mille.clamp(500, 750),
+            ..self
+        }
+    }
+
+    /// From one line to the next, in ticks, without swing.
+    #[inline]
+    pub fn step(self) -> Ticks {
+        self.step
+    }
+
+    /// How far line `k` of a bar is from its bar line.
+    #[inline]
+    fn line(self, k: i128) -> i128 {
+        let step = i128::from(self.step);
+        if k % 2 == 0 {
+            k * step
+        } else {
+            // The pair begins at (k − 1) · step and is 2 · step long. Rounded to the nearest tick, half a tick later.
+            (k - 1) * step + (2 * step * i128::from(self.swing) + 500) / 1_000
+        }
+    }
+}
+
+/// `tick` moved towards `line`: `per_mille` thousandths of the way, to the nearest tick. Half a tick goes to the
+/// line's side.
+///
+/// 0 gives `tick` and 1000 gives `line`, exactly. More than 1000 counts as 1000. This is how a played note is
+/// tightened by an amount: at 500, a note 7 ticks late stays 3 ticks late.
+#[inline]
+pub fn toward(tick: Ticks, line: Ticks, per_mille: u16) -> Ticks {
+    let part = i128::from(per_mille.min(1_000));
+    let way = i128::from(line) - i128::from(tick);
+    // Rounded away from 0: towards the line. |way| is below 2⁶⁴, so the product is well inside i128.
+    let moved = (way.abs() * part + 500) / 1_000 * way.signum();
+    // Between `tick` and `line`, so it fits.
+    (i128::from(tick) + moved) as Ticks
+}
+
 /// A place as a person reads it: bar, beat in the bar, and ticks into the beat. All three count from 0; its `Display`
 /// writes the bar and the beat from 1, as a ruler does (`3.2.0`).
 ///
@@ -698,6 +785,41 @@ impl TempoMap {
             .partition_point(|m| m.at <= tick)
             .saturating_sub(1);
         self.meters[j]
+    }
+
+    /// The line of `lines` nearest to `tick`. Half way between two lines gives the later one.
+    ///
+    /// The lines count from the bar line of the bar that `tick` is in, and the next bar line is a line too (see
+    /// [`Lines`]). So is every meter change, which begins a bar. A negative tick gives 0, and nothing is past
+    /// `MAX_TICKS + 1`, as for [`TempoMap::next_grid`].
+    #[inline]
+    pub fn nearest_line(&self, tick: Ticks, lines: Lines) -> Ticks {
+        let tick = tick.clamp(0, MAX_TICKS);
+        let j = self
+            .meters
+            .partition_point(|m| m.at <= tick)
+            .saturating_sub(1);
+        let (_, bar) = lengths(self.meters[j]);
+        let start = self.meters[j].at + ((tick - self.meters[j].at) as u64 / bar * bar) as i64;
+        // The bar ends at the next bar line or at the next meter change, whichever comes first.
+        let end = self
+            .meters
+            .get(j + 1)
+            .map_or(MAX_TICKS + 1, |m| m.at)
+            .min(start.saturating_add(bar as i64))
+            .min(MAX_TICKS + 1);
+        let (at, length) = (i128::from(tick - start), i128::from(end - start));
+        // Line k is the one that `at` would be on or after without swing. Line k + 1 is always after `at`. With swing
+        // an odd line k can be after `at` too, by less than half a step; then it is the nearest, because the line
+        // before it is a whole step or more away. So one of these two is the nearest.
+        let k = at / i128::from(lines.step);
+        let (one, next) = (lines.line(k).min(length), lines.line(k + 1).min(length));
+        let nearest = if (next - at).abs() <= (one - at).abs() {
+            next
+        } else {
+            one
+        };
+        start + nearest as i64
     }
 
     /// The bar, beat and tick at `tick`, for a ruler or a position display. A negative tick gives the first place, a

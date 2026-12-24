@@ -5,9 +5,9 @@
 use core::num::NonZeroU32;
 
 use orrery_time::{
-    Frame, Grid, MAX_DENOMINATOR, MAX_MILLI_BPM, MAX_RAMP_TICKS, MAX_SAMPLE_RATE, MAX_TICKS,
+    Frame, Grid, Lines, MAX_DENOMINATOR, MAX_MILLI_BPM, MAX_RAMP_TICKS, MAX_SAMPLE_RATE, MAX_TICKS,
     MIN_MILLI_BPM, MeterChange, PPQ, Position, TempoChange, TempoMap, Ticks, TimeError, milli_bpm,
-    ppq_to_ticks, ppq_to_ticks_exact, ticks_to_ppq,
+    ppq_to_ticks, ppq_to_ticks_exact, ticks_to_ppq, toward,
 };
 
 // ---- helpers ----------------------------------------------------------------------------------------------------
@@ -400,6 +400,281 @@ fn next_grid_matches_an_enumeration_of_boundaries_on_random_meters() {
                 );
             }
         }
+    }
+}
+
+// ---- lines for notes ---------------------------------------------------------------------------------------------
+
+/// `Lines::of(note)`, which must be there.
+fn lines(note: u16) -> Lines {
+    Lines::of(note).expect("a note value")
+}
+
+#[test]
+fn lines_are_a_note_value_apart_plain_or_in_triplets() {
+    assert_eq!(lines(4).step(), PPQ);
+    assert_eq!(lines(16).step(), 6_720);
+    assert_eq!(lines(1).step(), 4 * PPQ);
+    assert_eq!(lines(1_024).step(), 105);
+    for none in [0, 3, 6, 12, 2_048, u16::MAX] {
+        assert_eq!(Lines::of(none), None, "1/{none}");
+    }
+    // Three in the time of two, for every note value, and asked twice it is done once.
+    assert_eq!(lines(8).triplets().step(), 8_960);
+    assert_eq!(lines(1_024).triplets().step(), 70);
+    let mut note = 1;
+    while note <= MAX_DENOMINATOR {
+        let (plain, triplets) = (lines(note), lines(note).triplets());
+        assert_eq!(3 * triplets.step(), 2 * plain.step(), "1/{note}");
+        assert_eq!(triplets.triplets(), triplets, "1/{note}");
+        note *= 2;
+    }
+    // Swing below 500 or above 750 is 500 or 750.
+    assert_eq!(lines(16).swing(0), lines(16));
+    assert_eq!(lines(16).swing(500), lines(16));
+    assert_eq!(lines(16).swing(900), lines(16).swing(750));
+    assert_ne!(lines(16).swing(600), lines(16));
+}
+
+#[test]
+fn the_nearest_line_by_hand() {
+    let m = build(48_000, &[(0, 120_000)], FOUR_FOUR);
+    let sixteenths = lines(16);
+    assert_eq!(m.nearest_line(0, sixteenths), 0);
+    assert_eq!(m.nearest_line(3_359, sixteenths), 0);
+    assert_eq!(
+        m.nearest_line(3_360, sixteenths),
+        6_720,
+        "half way goes later"
+    );
+    assert_eq!(
+        m.nearest_line(6_720, sixteenths),
+        6_720,
+        "a line is its own"
+    );
+    assert_eq!(
+        m.nearest_line(107_519, sixteenths),
+        107_520,
+        "the next bar line"
+    );
+    assert_eq!(m.nearest_line(-5, sixteenths), 0);
+    assert_eq!(m.nearest_line(Ticks::MIN, sixteenths), 0);
+    assert!(m.nearest_line(Ticks::MAX, sixteenths) <= MAX_TICKS + 1);
+    // 2⁵⁰ is no bar line in 4/4. The horizon ends its bar, as it ends the grid of `next_grid`.
+    assert_eq!(m.nearest_line(MAX_TICKS, lines(1)), MAX_TICKS + 1);
+
+    // Triplets of eighths: three to a beat.
+    let triplets = lines(8).triplets();
+    assert_eq!(
+        m.nearest_line(13_440, triplets),
+        17_920,
+        "an eighth lies half way between two of them"
+    );
+    assert_eq!(m.nearest_line(13_439, triplets), 8_960);
+
+    // Swing at 667 thousandths: the second sixteenth of each pair lies at 13 440 · 0.667 = 8 964.48, so on 8 964.
+    let swung = lines(16).swing(667);
+    assert_eq!(
+        m.nearest_line(6_720, swung),
+        8_964,
+        "the plain line is no line now"
+    );
+    assert_eq!(m.nearest_line(4_481, swung), 0);
+    assert_eq!(m.nearest_line(4_482, swung), 8_964, "half way");
+    assert_eq!(m.nearest_line(11_201, swung), 8_964);
+    assert_eq!(
+        m.nearest_line(11_202, swung),
+        13_440,
+        "half way between a swung line and the next"
+    );
+    assert_eq!(
+        m.nearest_line(13_440, swung),
+        13_440,
+        "the first of a pair never moves"
+    );
+    assert_eq!(m.nearest_line(22_000, swung), 13_440 + 8_964);
+    // At 750 the second lies on the dotted note.
+    assert_eq!(m.nearest_line(10_000, lines(16).swing(750)), 10_080);
+}
+
+#[test]
+fn every_bar_begins_its_lines_anew() {
+    // 7/8 has seven eighths: with swing, lines 1, 3 and 5 are late, line 6 is not, and the bar line is line 0 again.
+    let m = build(48_000, &[(0, 120_000)], &[(0, 7, 8)]);
+    let swung = lines(8).swing(750);
+    let bar = 7 * 13_440;
+    assert_eq!(m.nearest_line(6 * 13_440 + 100, swung), 6 * 13_440);
+    assert_eq!(m.nearest_line(bar - 100, swung), bar);
+    assert_eq!(
+        m.nearest_line(bar + 13_440, swung),
+        bar + 2 * 13_440 * 3 / 4,
+        "line 1 of the second bar is late"
+    );
+    assert_eq!(m.nearest_line(bar + 100, swung), bar, "its line 0 is not");
+
+    // Quarter-note triplets do not divide a 7/8 bar: the last gap is shorter, and the bar line is a line.
+    let triplets = lines(4).triplets();
+    assert_eq!(triplets.step(), 17_920);
+    assert_eq!(m.nearest_line(5 * 17_920 + 2_000, triplets), 5 * 17_920);
+    assert_eq!(
+        m.nearest_line(5 * 17_920 + 2_240, triplets),
+        bar,
+        "half way of the short gap of 4 480"
+    );
+
+    // A meter change cuts a bar short, and is a line.
+    let m = build(
+        48_000,
+        &[(0, 120_000)],
+        &[(0, 4, 4), (215_040, 7, 8), (403_200, 3, 4), (503_200, 5, 4)],
+    );
+    assert_eq!(m.nearest_line(503_199, lines(16)), 503_200);
+    assert_eq!(m.nearest_line(503_200 - 3_000, lines(1)), 503_200);
+    assert_eq!(
+        m.nearest_line(483_840 + 5_000, lines(1)),
+        483_840,
+        "the cut bar's own bar line"
+    );
+    assert_eq!(m.nearest_line(503_200 + 6_719, lines(8)), 503_200);
+    assert_eq!(
+        m.nearest_line(503_200 + 6_720, lines(8)),
+        503_200 + 13_440,
+        "counted from the change"
+    );
+}
+
+/// Where line `k` of a bar lies, by the definition in words: a pair is two steps long, and its second line lies at
+/// `swing` thousandths of it, to the nearest tick, half a tick later.
+fn line_by_definition(step: Ticks, swing: u16, k: i64) -> Ticks {
+    if k % 2 == 0 {
+        return k * step;
+    }
+    let twice = 2 * (2 * step * i64::from(swing)) + 1_000;
+    (k - 1) * step + twice.div_euclid(2_000)
+}
+
+#[test]
+fn the_nearest_line_matches_an_enumeration_of_lines_on_random_meters() {
+    const DENOMINATORS: [u16; 6] = [1, 2, 4, 8, 16, 32];
+    const NOTES: [u16; 6] = [1, 2, 4, 8, 16, 64];
+    let mut rng = Rng(0x6121_D000_0000_0033);
+    for _ in 0..60 {
+        let n = rng.inclusive(1, 5);
+        let mut at = 0;
+        let mut meters = Vec::new();
+        for i in 0..n {
+            if i > 0 {
+                at += rng.inclusive(1, 400_000) as i64;
+            }
+            meters.push(MeterChange::new(
+                at,
+                rng.inclusive(1, 12) as u16,
+                rng.pick(&DENOMINATORS),
+            ));
+        }
+        let map =
+            TempoMap::new(48_000, &[TempoChange::new(0, 120_000)], &meters).expect("valid meters");
+        let last = meters.last().expect("one meter");
+        let limit = last.at + 600_000;
+
+        let swing = rng.inclusive(450, 800) as u16;
+        let mut asked = lines(rng.pick(&NOTES)).swing(swing);
+        if rng.inclusive(0, 1) == 1 {
+            asked = asked.triplets();
+        }
+        let (step, swing) = (asked.step(), swing.clamp(500, 750));
+
+        // Every line up to `limit` and one past it: bar by bar, from each bar line, never past the next bar line or the
+        // next meter change, each of which is a line.
+        let mut all = Vec::new();
+        for (j, meter) in meters.iter().enumerate() {
+            let end = meters.get(j + 1).map_or(limit, |next| next.at);
+            let bar = 4 * PPQ / i64::from(meter.denominator) * i64::from(meter.numerator);
+            let mut start = meter.at;
+            while start < end {
+                let bar_end =
+                    (start + bar).min(meters.get(j + 1).map_or(Ticks::MAX, |next| next.at));
+                let mut k = 0;
+                while start + line_by_definition(step, swing, k) < bar_end {
+                    all.push(start + line_by_definition(step, swing, k));
+                    k += 1;
+                }
+                start = bar_end;
+            }
+        }
+        assert!(
+            all.windows(2).all(|pair| pair[0] < pair[1]),
+            "{meters:?}, {asked:?}"
+        );
+
+        let mut ticks: Vec<Ticks> = Vec::new();
+        for meter in &meters {
+            ticks.extend([meter.at - 1, meter.at, meter.at + 1]);
+        }
+        for _ in 0..200 {
+            ticks.push(rng.inclusive(0, (limit - 300_000) as u64) as i64);
+        }
+        for &tick in ticks.iter().filter(|&&t| t >= 0) {
+            // The line at or before, and the one after: the nearer, and the later of two as near.
+            let after = all.partition_point(|&line| line <= tick);
+            let (before, next) = (all[after - 1], all[after]);
+            let want = if next - tick <= tick - before {
+                next
+            } else {
+                before
+            };
+            let found = map.nearest_line(tick, asked);
+            assert_eq!(found, want, "{meters:?}, {asked:?}, tick {tick}");
+            assert_eq!(
+                map.nearest_line(found, asked),
+                found,
+                "a line is its own nearest"
+            );
+        }
+    }
+}
+
+#[test]
+fn toward_moves_a_tick_part_of_the_way_to_its_line() {
+    assert_eq!(toward(1_000, 1_007, 0), 1_000);
+    assert_eq!(toward(1_000, 1_007, 1_000), 1_007);
+    assert_eq!(
+        toward(1_000, 1_007, 2_000),
+        1_007,
+        "more than all the way is all the way"
+    );
+    // Half of 7 is 3.5: the half tick goes to the line's side, whichever side that is.
+    assert_eq!(toward(1_007, 1_000, 500), 1_003);
+    assert_eq!(toward(993, 1_000, 500), 997);
+    assert_eq!(toward(1_006, 1_000, 500), 1_003);
+    assert_eq!(toward(1_000, 1_000, 500), 1_000);
+    assert_eq!(toward(-10, 10, 250), -5);
+    // The ends of the range do not overflow.
+    assert_eq!(toward(Ticks::MIN, Ticks::MAX, 1_000), Ticks::MAX);
+    assert_eq!(toward(Ticks::MAX, Ticks::MIN, 1_000), Ticks::MIN);
+    assert_eq!(toward(Ticks::MIN, Ticks::MAX, 500), 0);
+
+    let mut rng = Rng(0x6121_D000_0000_0034);
+    for _ in 0..2_000 {
+        let tick = rng.inclusive(0, 1 << 40) as i64;
+        let line = tick + rng.inclusive(0, 200_000) as i64 - 100_000;
+        let part = rng.inclusive(0, 1_000) as u16;
+        let moved = toward(tick, line, part);
+        // Between the two, and as far from where it was as a pencil says: the part of the way, to the nearest tick,
+        // half a tick counted as a whole one.
+        let between = moved >= tick.min(line) && moved <= tick.max(line);
+        assert!(between, "{tick} {line} {part}: {moved}");
+        let way = (line - tick).abs();
+        let gone = (2 * way * i64::from(part) + 1_000) / 2_000;
+        assert_eq!((moved - tick).abs(), gone, "{tick} {line} {part}");
+        // A larger part never leaves it farther away.
+        let more = toward(tick, line, part.saturating_add(137));
+        assert!(
+            (line - more).abs() <= (line - moved).abs(),
+            "{tick} {line} {part}"
+        );
+        // All the way from where it is, is the line.
+        assert_eq!(toward(moved, line, 1_000), line);
     }
 }
 
