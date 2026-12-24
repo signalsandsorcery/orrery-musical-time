@@ -7,7 +7,7 @@
 Part of [Signals & Sorcery](https://signalsandsorcery.com/), a platform for creating and playing interactive music. Orrery is one of
 the open-source audio components its apps are built from, and it works on its own in your application.
 
-**Status** · Early implementation (workspace 0.4.0). `orrery-time` contains transport arithmetic, timed MIDI and an integer tempo map.
+**Status** · Early implementation (workspace 0.4.1). `orrery-time` contains transport arithmetic, timed MIDI and an integer tempo map.
 
 [Orrery docs](https://signalsandsorcery.com/components/orrery-musical-time/) · [Grimoire](https://github.com/signalsandsorcery/grimoire-daw-engine) · [Studio](https://github.com/signalsandsorcery/studio) · [All components](https://signalsandsorcery.com/components/) · [For agents](https://signalsandsorcery.com/#for-agents) · [llms.txt](https://signalsandsorcery.com/llms.txt)
 
