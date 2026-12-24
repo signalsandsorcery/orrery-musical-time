@@ -45,6 +45,9 @@ and a full DAW engine can all share.
   A tempo can be held or ramp to the next one (a ritardando, an accelerando), just as exactly.
 - **`Position`**: bar, beat and tick for a ruler or a position display (`3.2.0`), and exactly back to the tick. Bars run
   on through meter changes, also when a change cuts a bar short.
+- **Lines for notes** (`Lines`, `nearest_line`, `toward`): the line nearest to a tick, a note value apart, plain or in
+  triplets, with swing; and a tick moved a part of the way to its line. This is the arithmetic for correcting the
+  timing of played notes. The lines of each bar count from its bar line, in whole ticks.
 
 Every function is pure and safe to call from the audio callback: no allocation, no lock, no system call (building a
 `TempoMap` allocates, so do that off the audio thread). The hot
