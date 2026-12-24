@@ -2,7 +2,21 @@
 
 Orrery is pre-1.0: a minor release may change the public API. Each such change is listed here.
 
-## 0.5.0 (unreleased)
+## 0.4.1 (2026-12-24)
+
+### Added
+
+- **Tempo ramps:** `TempoChange::ramp` (field `ramp`). A tempo is held until the next one, or ramps to it. The tempo moves
+  evenly over time, so a ramp lasts as long as its mean tempo would, and its frames are as exact as a held tempo's.
+  `milli_bpm_at` says where a ramp has come to. A ramp without a tempo after it, or longer than `MAX_RAMP_TICKS` (2³⁴
+  ticks), is refused.
+- **A place to show to a person:** `TempoMap::position_at` gives a `Position` (bar, beat and tick, counted from 0, written
+  from 1: `3.2.0`) and `tick_of` goes back exactly, or says that there is no such place. Bars run on through meter
+  changes; a change inside a bar cuts it short.
+
+Nothing that was there has changed.
+
+## 0.4.0
 
 ### Added
 
@@ -18,14 +32,6 @@ Orrery is pre-1.0: a minor release may change the public API. Each such change i
   - `tick_at_or_after`, which forms a Galois connection with `frame_at`;
   - `next_tempo_change`;
   - `next_grid`, with `Grid::{Beat, Bar, Bars(n)}`.
-
-  A tempo is held until the next one, or ramps to it: `TempoChange::ramp` (field `ramp`). The tempo moves evenly over time,
-  so a ramp lasts as long as its mean tempo would, and its frames are as exact as a held tempo's. `milli_bpm_at` says
-  where a ramp has come to. A ramp without a tempo after it, or longer than `MAX_RAMP_TICKS` (2³⁴ ticks), is refused.
-
-  For showing a place to a person, `position_at` gives a `Position` (bar, beat and tick, counted from 0, written from 1:
-  `3.2.0`) and `tick_of` goes back exactly, or says that there is no such place. Bars run on through meter changes; a
-  change inside a bar cuts it short.
 
   It also has the readers `tempos`, `meters`, `milli_bpm_at` and `meter_at`, and a `Default` of 48 kHz, 120 bpm, 4/4.
 - **The map's inputs:** `TempoChange`, `MeterChange` and `Grid`, all `#[non_exhaustive]`.
@@ -68,9 +74,7 @@ Orrery is pre-1.0: a minor release may change the public API. Each such change i
   meaningful payload for that case.
 - `MAX_DENOMINATOR` names the denominator bound.
 
-## 0.4.0
-
-No change in the crate: the version follows Runecraft and Summoner 0.4. CI now runs the tests on Windows too.
+The version follows Runecraft and Summoner 0.4. CI now runs the tests on Windows too.
 
 ## 0.3.0
 
