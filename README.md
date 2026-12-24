@@ -151,12 +151,11 @@ It depends on nothing.
 
 - [Summoner](https://github.com/signalsandsorcery/summoner-plugin-host) uses `Tempo`, `Transport` and the chase offsets to give
   hosted plugins the transport and to chase notes. It uses them today.
-- [Procession](https://github.com/signalsandsorcery/procession-timeline-engine) will use the tempo and meter maps to decide what
-  falls in each block.
+- [Procession](https://github.com/signalsandsorcery/procession-timeline-engine) uses the tempo and meter map to decide what
+  falls in each block. It uses it today.
 - [Tapestry](https://github.com/signalsandsorcery/tapestry-session-model) will store a project's tempo and meter maps in Orrery's
   types.
-- [Leyline](https://github.com/signalsandsorcery/leyline-audio-graph) and [Grimoire](https://github.com/signalsandsorcery/grimoire-daw-engine)
-  will run one or more transports through it.
+- [Grimoire](https://github.com/signalsandsorcery/grimoire-daw-engine) builds its tempo map with it today.
 
 What Orrery deliberately doesn't do:
 
