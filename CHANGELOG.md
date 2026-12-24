@@ -2,18 +2,6 @@
 
 Orrery is pre-1.0: a minor release may change the public API. Each such change is listed here.
 
-## Unreleased
-
-### Added
-
-- **Lines for notes.** `Lines::of(note)` are lines one note value apart, `.triplets()` three in the time of two, and
-  `.swing(per_mille)` moves every second line of a bar later (500 is none, at most 750). `TempoMap::nearest_line`
-  gives the line nearest to a tick: counted from the bar line of its bar, in any meter and through meter changes, and
-  half way goes to the later line. `toward(tick, line, per_mille)` moves a tick a part of the way to its line, to the
-  nearest tick. Together they are the arithmetic for correcting the timing of played notes by an amount.
-
-Nothing that was there has changed.
-
 ## 0.4.1 (2026-12-24)
 
 ### Added
@@ -25,6 +13,11 @@ Nothing that was there has changed.
 - **A place to show to a person:** `TempoMap::position_at` gives a `Position` (bar, beat and tick, counted from 0, written
   from 1: `3.2.0`) and `tick_of` goes back exactly, or says that there is no such place. Bars run on through meter
   changes; a change inside a bar cuts it short.
+- **Lines for notes.** `Lines::of(note)` are lines one note value apart, `.triplets()` three in the time of two, and
+  `.swing(per_mille)` moves every second line of a bar later (500 is none, at most 750). `TempoMap::nearest_line`
+  gives the line nearest to a tick: counted from the bar line of its bar, in any meter and through meter changes, and
+  half way goes to the later line. `toward(tick, line, per_mille)` moves a tick a part of the way to its line, to the
+  nearest tick. Together they are the arithmetic for correcting the timing of played notes by an amount.
 
 Nothing that was there has changed.
 
