@@ -9,7 +9,7 @@ the open-source audio components its apps are built from, and it works on its ow
 
 **Status: [Ready to use](https://signalsandsorcery.com/components/#what-the-status-means).** Version 0.4.1, tested automatically on macOS, Windows and Linux; ten of our [example apps](https://signalsandsorcery.com/examples/) keep time with it. `orrery-time` contains transport arithmetic, timed MIDI and an integer tempo map.
 
-[Orrery docs](https://signalsandsorcery.com/components/orrery-musical-time/) · [Grimoire](https://github.com/signalsandsorcery/grimoire-daw-engine) · [Studio](https://github.com/signalsandsorcery/studio) · [All components](https://signalsandsorcery.com/components/) · [For agents](https://signalsandsorcery.com/#for-agents) · [llms.txt](https://signalsandsorcery.com/llms.txt)
+[Orrery docs](https://signalsandsorcery.com/components/orrery-musical-time/) · [Grimoire](https://github.com/signalsandsorcery/grimoire-daw-engine) · [Lab](https://github.com/signalsandsorcery/studio) · [All components](https://signalsandsorcery.com/components/) · [For agents](https://signalsandsorcery.com/#for-agents) · [llms.txt](https://signalsandsorcery.com/llms.txt)
 
 The [crate guide](crates/orrery-time/README.md) describes the current API. The roadmap below lists planned work.
 
@@ -184,7 +184,7 @@ What Orrery deliberately doesn't do:
 
 Signals & Sorcery is a platform for creating and playing interactive music
 ([signalsandsorcery.com](https://signalsandsorcery.com)). An artist writes a song in the desktop app and exports one
-`.sasplay` file, and a listener chooses a path through it in the Minstrel player. The desktop app ships today as Studio
+`.sasplay` file, and a listener chooses a path through it in the Minstrel player. The desktop app ships on the web at [Web Lab](https://signalsandsorceryapi.com/lab/) and on desktop as Lab
 (Lab is its planned name) and exports linear audio. Interactive export and the player are in development.
 
 The apps are built from the open-source components below. Each one is useful on its own, and together they make a
