@@ -81,20 +81,26 @@ fn finite_positive(x: f64) -> bool {
 
 /// Quarter notes per bar for a meter: `numerator × 4 / denominator`, in that order (4/4 is 4, 3/4 is 3, 7/8 is 3.5).
 ///
-/// Unchecked: a zero or non-finite input gives what the expression gives (a zero denominator is infinite).
+/// Returns `0.0` if `numerator` is non-finite or `denominator` is zero, negative or non-finite.
 #[inline]
 #[must_use]
 pub fn quarters_per_bar(numerator: f64, denominator: f64) -> f64 {
+    if !numerator.is_finite() || !finite_positive(denominator) {
+        return 0.0;
+    }
     numerator * 4.0 / denominator
 }
 
 /// Frames per quarter note at `bpm` quarter notes per minute: `60 × sample_rate / bpm`, in that order
 /// (24,000 at 120 bpm and 48 kHz).
 ///
-/// Unchecked and unrounded: the caller guards the tempo (a zero tempo gives infinity) and rounds as it needs.
+/// Unrounded: the caller rounds as it needs. Returns `0.0` if `bpm` or `sample_rate` is zero, negative or non-finite.
 #[inline]
 #[must_use]
 pub fn frames_per_quarter(bpm: f64, sample_rate: f64) -> f64 {
+    if !finite_positive(bpm) || !finite_positive(sample_rate) {
+        return 0.0;
+    }
     60.0 * sample_rate / bpm
 }
 
@@ -102,10 +108,14 @@ pub fn frames_per_quarter(bpm: f64, sample_rate: f64) -> f64 {
 /// to right. This is not `quarters × frames_per_quarter(bpm, sample_rate)`, which rounds once more and can differ in
 /// the last bit.
 ///
-/// Unchecked and unrounded: the caller guards the tempo and rounds as it needs.
+/// Unrounded: the caller rounds as it needs. Returns `0.0` if `quarters` is non-finite or `bpm` / `sample_rate` is
+/// zero, negative or non-finite.
 #[inline]
 #[must_use]
 pub fn quarters_to_frames(quarters: f64, bpm: f64, sample_rate: f64) -> f64 {
+    if !quarters.is_finite() || !finite_positive(bpm) || !finite_positive(sample_rate) {
+        return 0.0;
+    }
     quarters * 60.0 * sample_rate / bpm
 }
 
@@ -114,10 +124,13 @@ pub fn quarters_to_frames(quarters: f64, bpm: f64, sample_rate: f64) -> f64 {
 /// it is `0 + 4 × ((t − 0) × beats per second) / denominator`, in that order. A frame before 0 gives a negative position;
 /// a position of zero is `+0.0`. A `denominator` of 0 is taken as 1.
 ///
-/// Unchecked: the caller guards the rate and tempo.
+/// Returns `0.0` if `sample_rate` or `bpm` is zero, negative or non-finite.
 #[inline]
 #[must_use]
 pub fn ppq_at(frames: i64, sample_rate: f64, bpm: f64, denominator: u16) -> f64 {
+    if !finite_positive(sample_rate) || !finite_positive(bpm) {
+        return 0.0;
+    }
     let den = f64::from(denominator.max(1));
     let t = frames as f64 / sample_rate;
     let beats_per_second = 1.0 / (240.0 / (bpm * den));
@@ -170,10 +183,16 @@ impl Default for Tempo {
 
 /// The last whole bar at or before `ppq`, bars of `bar` quarter notes counted from `origin`. With `origin` 0 it is
 /// `floor(ppq / bar) × bar` bit for bit (`0 + x` is `x` for every `x ≥ 0`).
+///
+/// Returns `0.0` if `origin` is non-finite, and `origin` if `ppq` is non-finite, `bar` is zero/negative/non-finite,
+/// or `ppq <= origin`.
 #[inline]
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // `!(a > b)` is the NaN-aware test, as written.
 pub fn bar_start(ppq: f64, origin: f64, bar: f64) -> f64 {
-    if !(ppq > origin) {
+    if !origin.is_finite() {
+        return 0.0;
+    }
+    if !ppq.is_finite() || !finite_positive(bar) || !(ppq > origin) {
         return origin;
     }
     origin + ((ppq - origin) / bar).floor() * bar
@@ -579,5 +598,25 @@ mod clock_tests {
         assert_ne!(t_loop.flags & BF_LOOPING, 0);
         assert_eq!(t_loop.time_samples, 96_000);
         assert_eq!((t_loop.loop_start_ppq, t_loop.loop_end_ppq), (4.0, 6.0));
+    }
+
+    #[test]
+    fn float_helpers_guard_non_finite_and_non_positive_inputs() {
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(quarters_per_bar(4.0, bad), 0.0);
+            assert_eq!(frames_per_quarter(bad, 48_000.0), 0.0);
+            assert_eq!(frames_per_quarter(120.0, bad), 0.0);
+            assert_eq!(quarters_to_frames(1.0, bad, 48_000.0), 0.0);
+            assert_eq!(quarters_to_frames(1.0, 120.0, bad), 0.0);
+            assert_eq!(ppq_at(48_000, bad, 120.0, 4), 0.0);
+            assert_eq!(ppq_at(48_000, 48_000.0, bad, 4), 0.0);
+            assert_eq!(bar_start(8.0, 2.0, bad), 2.0);
+        }
+        for nf in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(quarters_per_bar(nf, 4.0), 0.0);
+            assert_eq!(quarters_to_frames(nf, 120.0, 48_000.0), 0.0);
+            assert_eq!(bar_start(nf, 2.0, 4.0), 2.0);
+            assert_eq!(bar_start(8.0, nf, 4.0), 0.0);
+        }
     }
 }
