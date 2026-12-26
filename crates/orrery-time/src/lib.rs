@@ -271,10 +271,11 @@ impl Transport {
         let num = tempo.numerator.max(1);
         let den = tempo.denominator.max(1);
 
-        // The loop range: [start, end), with end = loop_frames.
-        let has_loop = loop_frames > 0;
+        // The loop range: [start, end), with end = loop_frames. An empty or inverted
+        // range (loop_start >= loop_frames) disables looping instead of resetting start to 0.
+        let has_loop = loop_frames > loop_start;
         let end = loop_frames;
-        let start = if loop_start < end { loop_start } else { 0 };
+        let start = loop_start;
 
         // Wrap a position at or past the end. A position before the start stays.
         let pos = if has_loop && pos >= end {
@@ -318,6 +319,68 @@ impl Transport {
             ppq,
             bpm,
             time_seconds,
+            time_samples: pos,
+            loop_start_ppq,
+            loop_end_ppq,
+            bar_start_ppq,
+            output_host_time: 0,
+        }
+    }
+
+    /// The transport at output frame `pos` derived from a multi-tempo, multi-meter [`TempoMap`].
+    ///
+    /// Wraps `pos` into `[loop_start, loop_end)` only when `loop_end > loop_start`; empty or
+    /// inverted ranges disable looping rather than silently looping from frame 0.
+    #[inline]
+    pub fn at_map(
+        map: &TempoMap,
+        pos: u64,
+        loop_start: u64,
+        loop_end: u64,
+        playing: bool,
+    ) -> Transport {
+        let has_loop = loop_end > loop_start;
+        let pos = if has_loop && pos >= loop_end {
+            loop_start + (pos - loop_start) % (loop_end - loop_start)
+        } else {
+            pos
+        };
+        // Largest tick whose frame_at(t) <= pos (exact boundary ticks land on the new tempo/meter).
+        let tick = map
+            .tick_at_or_after(pos.saturating_add(1))
+            .saturating_sub(1);
+        let ppq = ticks_to_ppq(tick);
+        let bpm = f64::from(map.milli_bpm_at(tick)) / 1_000.0;
+        let meter = map.meter_at(tick);
+        let position = map.position_at(tick);
+        let bar_start_tick = map
+            .tick_of(Position::new(position.bar, 0, 0))
+            .unwrap_or(meter.at);
+        let bar_start_ppq = ticks_to_ppq(bar_start_tick);
+        let (loop_start_ppq, loop_end_ppq) = if has_loop {
+            let ls = map
+                .tick_at_or_after(loop_start.saturating_add(1))
+                .saturating_sub(1);
+            let le = map
+                .tick_at_or_after(loop_end.saturating_add(1))
+                .saturating_sub(1);
+            (ticks_to_ppq(ls), ticks_to_ppq(le))
+        } else {
+            (0.0, 0.0)
+        };
+        let mut flags = BF_BAR_START_VALID;
+        if playing {
+            flags |= BF_PLAYING;
+        }
+        if has_loop {
+            flags |= BF_LOOPING | BF_LOOP_POINTS_VALID;
+        }
+        Transport {
+            flags,
+            time_sig: u32::from(meter.numerator) | (u32::from(meter.denominator) << 16),
+            ppq,
+            bpm,
+            time_seconds: pos as f64 / f64::from(map.sample_rate()),
             time_samples: pos,
             loop_start_ppq,
             loop_end_ppq,
@@ -465,5 +528,56 @@ mod clock_tests {
             Transport::at(130, 100, 48_000.0, Tempo::default(), true).time_samples,
             30
         );
+    }
+
+    #[test]
+    fn empty_and_inverted_loop_ranges_do_not_loop_from_zero() {
+        let empty = Transport::at_ranged(1_500, 1_000, 1_000, 48_000.0, Tempo::default(), true);
+        assert_eq!(empty.flags & BF_LOOPING, 0);
+        assert_eq!(empty.flags & BF_LOOP_POINTS_VALID, 0);
+        assert_eq!(empty.time_samples, 1_500);
+        assert_eq!((empty.loop_start_ppq, empty.loop_end_ppq), (0.0, 0.0));
+
+        let inverted = Transport::at_ranged(1_500, 2_000, 1_000, 48_000.0, Tempo::default(), true);
+        assert_eq!(inverted.flags & BF_LOOPING, 0);
+        assert_eq!(inverted.flags & BF_LOOP_POINTS_VALID, 0);
+        assert_eq!(inverted.time_samples, 1_500);
+    }
+
+    #[test]
+    fn transport_at_map_tracks_multi_tempo_and_meter_changes() {
+        // 48 kHz: 4 quarter notes at 120 bpm = 96,000 frames; then 60 bpm (48,000 frames/qn) in 3/4.
+        let map = TempoMap::new(
+            48_000,
+            &[
+                TempoChange::new(0, 120_000),
+                TempoChange::new(4 * PPQ, 60_000),
+            ],
+            &[MeterChange::new(0, 4, 4), MeterChange::new(4 * PPQ, 3, 4)],
+        )
+        .unwrap();
+
+        let t_boundary = Transport::at_map(&map, 96_000, 0, 0, true);
+        assert_eq!(t_boundary.ppq, 4.0);
+        assert_eq!(t_boundary.bpm, 60.0);
+        assert_eq!(t_boundary.time_sig, 3 | (4 << 16));
+        assert_eq!(t_boundary.bar_start_ppq, 4.0);
+
+        // 96,000 frames later at 60 bpm = +2 quarter notes -> ppq 6.0 (not 8.0!).
+        let t_after = Transport::at_map(&map, 192_000, 0, 0, true);
+        assert_eq!(t_after.ppq, 6.0);
+        assert_eq!(t_after.bpm, 60.0);
+        assert_eq!(t_after.bar_start_ppq, 4.0);
+
+        // Empty loop [L, L) disables looping in at_map as well.
+        let t_empty = Transport::at_map(&map, 192_000, 96_000, 96_000, true);
+        assert_eq!(t_empty.flags & BF_LOOPING, 0);
+        assert_eq!(t_empty.time_samples, 192_000);
+
+        // Valid loop [96_000, 192_000) wraps 192_000 back to 96_000 (4.0..6.0 ppq).
+        let t_loop = Transport::at_map(&map, 192_000, 96_000, 192_000, true);
+        assert_ne!(t_loop.flags & BF_LOOPING, 0);
+        assert_eq!(t_loop.time_samples, 96_000);
+        assert_eq!((t_loop.loop_start_ppq, t_loop.loop_end_ppq), (4.0, 6.0));
     }
 }
